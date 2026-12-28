@@ -132,7 +132,9 @@ loader = "firmware"
 title = "macOS 27.3 (liuqin)"
 dram_size = "0x80000000"
 skip_setup_tool = "scripts/seed-data-skip-setup.py"
-panic_screen = true
+# v17 diagnostic: panic_screen=false keeps the plain text console; the big-font panic overlay wipes the
+# console rows below the top band and hid the V15 probe lines. Re-enable for release builds.
+panic_screen = false
 kernel_args = [
   "kt_fixed_zones=120",
   "-no_slto_panic",
@@ -145,7 +147,7 @@ kernel_args = [
   "log=0",
   "debug=0x14e",
   # macOS verbose-text-console only draws kernel log on panel when vc-text=1
-  # (otherwise kPEGraphicsMode: no text at all). Diagnostic: also enable panic screen.
+  # (otherwise kPEGraphicsMode: no text at all).
   "vc-text=1",
   # Storage stack: SM8475 ShengUfs source storage world, owner-verified root windows, persistent Data.
   "native-source-storage=1",

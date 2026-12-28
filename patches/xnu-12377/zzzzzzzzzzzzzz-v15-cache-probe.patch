@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index f2b0e86..671031c 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -11049,6 +11049,25 @@ load_init_program(proc_t p)
+@@ -11049,6 +11049,24 @@ load_init_program(proc_t p)
  	}
  #endif
  #endif
@@ -16,14 +16,13 @@ index f2b0e86..671031c 100644
 +			"/System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
 +			"/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
 +		};
-+		for (unsigned v15_i = 0; v15_i < sizeof(v15_paths) / sizeof(v15_paths[0]); v15_i++) {
++		int v15_err[7];
++		for (unsigned v15_i = 0; v15_i < 7; v15_i++) {
 +			vnode_t v15_vp = NULLVP;
-+			int v15_e = vnode_lookup(v15_paths[v15_i], 0, &v15_vp, vfs_context_current());
-+			if (v15_vp != NULLVP) {
-+				vnode_put(v15_vp);
-+			}
-+			printf("V15 lookup[%u] err=%d %s\n", v15_i, v15_e, v15_paths[v15_i]);
++			v15_err[v15_i] = vnode_lookup(v15_paths[v15_i], 0, &v15_vp, vfs_context_current());
++			if (v15_vp != NULLVP) vnode_put(v15_vp);
 +		}
++		printf("V15 lookup errs %d %d %d %d %d %d %d\n", v15_err[0], v15_err[1], v15_err[2], v15_err[3], v15_err[4], v15_err[5], v15_err[6]);
 +	}
  #if CONFIG_MEMORYSTATUS
  	(void) memorystatus_init_at_boot_snapshot();
