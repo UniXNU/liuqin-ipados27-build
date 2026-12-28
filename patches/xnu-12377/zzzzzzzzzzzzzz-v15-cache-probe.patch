@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index f2b0e86..671031c 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -11049,6 +11049,24 @@ load_init_program(proc_t p)
+@@ -11049,6 +11049,42 @@ load_init_program(proc_t p)
  	}
  #endif
  #endif
@@ -16,70 +16,121 @@ index f2b0e86..671031c 100644
 +			"/System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
 +			"/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
 +		};
++		extern char v18_lookup_str[96];
 +		int v15_err[7];
++		mount_t v18_root_mp = rootvnode != NULLVP ? rootvnode->v_mount : NULL;
++		mount_t v18_pb_mp = NULL;
++		mount_t v18_c5_mp = NULL;
++		mount_t v18_c6_mp = NULL;
++		vnode_t v18_pb_vp = NULLVP;
++		if (vnode_lookup("/System/Volumes/Preboot/Cryptexes", 0, &v18_pb_vp, vfs_context_current()) == 0 && v18_pb_vp != NULLVP) {
++			v18_pb_mp = v18_pb_vp->v_mount;
++			vnode_put(v18_pb_vp);
++		}
 +		for (unsigned v15_i = 0; v15_i < 7; v15_i++) {
 +			vnode_t v15_vp = NULLVP;
 +			v15_err[v15_i] = vnode_lookup(v15_paths[v15_i], 0, &v15_vp, vfs_context_current());
-+			if (v15_vp != NULLVP) vnode_put(v15_vp);
++			if (v15_vp != NULLVP) {
++				if (v15_i == 4) v18_c5_mp = v15_vp->v_mount;
++				if (v15_i == 6) v18_c6_mp = v15_vp->v_mount;
++				vnode_put(v15_vp);
++			}
 +		}
-+		printf("V15 lookup errs %d %d %d %d %d %d %d\n", v15_err[0], v15_err[1], v15_err[2], v15_err[3], v15_err[4], v15_err[5], v15_err[6]);
++		snprintf(v18_lookup_str, sizeof(v18_lookup_str), "L:%d,%d,%d,%d,%d,%d,%d M:%d%d",
++		    v15_err[0], v15_err[1], v15_err[2], v15_err[3], v15_err[4], v15_err[5], v15_err[6],
++		    (v18_c5_mp != NULL && v18_c5_mp == v18_root_mp) ? 1 : 0,
++		    (v18_c6_mp != NULL && v18_c6_mp == v18_pb_mp) ? 1 : 0);
++		printf("V18 %s\n", v18_lookup_str);
 +	}
  #if CONFIG_MEMORYSTATUS
  	(void) memorystatus_init_at_boot_snapshot();
  #endif /* CONFIG_MEMORYSTATUS */
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+index b1ac3ad..9f12041 100644
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -2009,6 +2009,23 @@ proc_handle_critical_exit(proc_t p, int rv)
+ 	proc_crash_coredump(p);
+ 
+ 	sync(p, (void *)NULL, (int *)NULL);
++	char v18_panic_buf[384];
++	if (p == initproc) {
++		extern char v18_lookup_str[96];
++		extern int v18_ml_wa_hits;
++		extern int v18_ml_fail_cnt;
++		extern char v18_ml_first[64];
++		extern void v18_cs_summary(char *buf, size_t len);
++		char v18_cs_buf[160];
++		v18_cs_summary(v18_cs_buf, sizeof(v18_cs_buf));
++		snprintf(v18_panic_buf, sizeof(v18_panic_buf), "[%s %s WA:%d/%d%s%s] %s",
++		    v18_lookup_str[0] ? v18_lookup_str : "L:?",
++		    v18_cs_buf,
++		    v18_ml_wa_hits, v18_ml_fail_cnt,
++		    v18_ml_first[0] ? ":" : "", v18_ml_first,
++		    prefix_str);
++		prefix_str = v18_panic_buf;
++	}
+ 	const uint64_t panic_options_mask = DEBUGGER_OPTION_INITPROC_PANIC | DEBUGGER_OPTION_USERSPACE_INITIATED_PANIC;
+ 
+ 	if (p->p_exit_reason == OS_REASON_NULL) {
 diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
 index 7ade2c6..e03dde7 100644
 --- a/bsd/kern/ubc_subr.c
 +++ b/bsd/kern/ubc_subr.c
-@@ -6021,6 +6021,9 @@ cs_native4k_pass_run(struct cs_native4k_pass *pass)
- 		os_atomic_add(&cs_native4k_read_ticks, hash_start - read_start, relaxed);
- 		os_atomic_add(&cs_native4k_bytes, (uint64_t)chunk_length, relaxed);
- 		if (error || resid) {
-+			printf("V15 cs4k readfail %s chunk=%llu len=%zu err=%d resid=%d\n",
-+			    pass->vp->v_name != NULL ? pass->vp->v_name : "?",
-+			    (unsigned long long)chunk, chunk_length, error, resid);
- 			error = error ? error : EIO;
- 			break;
- 		}
-@@ -6035,6 +6038,8 @@ cs_native4k_pass_run(struct cs_native4k_pass *pass)
- 			const uint64_t offset = chunk + block;
- 			expected = hashes(cd, (uint32_t)(offset >> 14), md->cs_size, lower, upper);
- 			if (expected == NULL) {
-+				printf("V15 cs4k nohash %s off=%llu\n",
-+				    pass->vp->v_name != NULL ? pass->vp->v_name : "?", (unsigned long long)offset);
- 				error = EBADEXEC;
- 				break;
- 			}
-@@ -6046,6 +6051,10 @@ cs_native4k_pass_run(struct cs_native4k_pass *pass)
- 			md->cs_final(digest, &ctx);
- 			if (bcmp(expected, digest, md->cs_size)) {
- 				cs_native4k_clock_stop(&clock, (uint64_t)length);
-+				printf("V15 cs4k mismatch %s off=%llu exp=%02x%02x%02x%02x%02x%02x%02x%02x got=%02x%02x%02x%02x%02x%02x%02x%02x\n",
-+				    pass->vp->v_name != NULL ? pass->vp->v_name : "?", (unsigned long long)offset,
-+				    expected[0], expected[1], expected[2], expected[3], expected[4], expected[5], expected[6], expected[7],
-+				    digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7]);
- 				os_atomic_inc(&cs_validate_page_bad_hash, relaxed);
- 				error = EBADEXEC;
- 				break;
-@@ -6159,6 +6168,10 @@ cs_native4k_prepare(vnode_t vp, struct cs_blob *blob)
- 	lck_mtx_destroy(&pass.lock, &cs_native4k_pass_grp);
- 	error = os_atomic_load(&pass.error, relaxed);
- 	if (error != 0) {
-+		if (limit > CS_NATIVE4K_UNCACHED) {
-+			printf("V15 cs4k fail %s err=%d limit=%llu blocks=%lu\n",
-+			    vp->v_name != NULL ? vp->v_name : "?", error, (unsigned long long)limit, cs_native4k_full_blocks);
-+		}
- 		goto out;
- 	}
+@@ -5899,6 +5899,30 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
+ static void cs_text_fixup_hash(struct vnode *vp, memory_object_offset_t offset, const void *data,
+     size_t length, const struct cs_hash *md, union cs_hash_union *ctx);
  
-@@ -6173,6 +6186,10 @@ cs_native4k_prepare(vnode_t vp, struct cs_blob *blob)
- 	storage = 0;
- 	os_atomic_inc(&cs_native4k_ready_blobs, relaxed);
- 	error = 0;
-+	if (limit > CS_NATIVE4K_UNCACHED) {
-+		printf("V15 cs4k ok %s limit=%llu blocks=%lu\n",
-+		    vp->v_name != NULL ? vp->v_name : "?", (unsigned long long)limit, cs_native4k_full_blocks);
-+	}
- out:
- 	if (storage) {
- 		kmem_free(kernel_map, storage, allocation);
++char v18_lookup_str[96];
++int v18_ml_wa_hits = 0;
++int v18_ml_fail_cnt = 0;
++char v18_ml_first[64];
++static char v18_cs_bad[80];
++static char v18_cs_err[64];
++
++void v18_cs_summary(char *buf, size_t len);
++void
++v18_cs_summary(char *buf, size_t len)
++{
++#if defined(XNU_NATIVE_CS_HASH_CACHE) && XNU_NATIVE_CS_HASH_CACHE
++	extern uint32_t cs_native4k_lazy;
++	extern unsigned long cs_native4k_lazy_blobs, cs_native4k_lazy_blocks, cs_native4k_lazy_bad, cs_native4k_lazy_errors;
++	snprintf(buf, len, "LZ%u:%lu/%lu/%lu/%lu%s%s%s%s",
++	    cs_native4k_lazy, cs_native4k_lazy_blobs, cs_native4k_lazy_blocks,
++	    cs_native4k_lazy_bad, cs_native4k_lazy_errors,
++	    v18_cs_bad[0] ? " B:" : "", v18_cs_bad,
++	    v18_cs_err[0] ? " E:" : "", v18_cs_err);
++#else
++	snprintf(buf, len, "LZ:off");
++#endif
++}
++
+ unsigned long cs_validate_page_no_hash = 0;
+ unsigned long cs_validate_page_bad_hash = 0;
+ #if defined(XNU_NATIVE_CS_HASH_CACHE) && XNU_NATIVE_CS_HASH_CACHE
+@@ -6626,6 +6649,13 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
+ 			cs_text_fixup_hash(vp, position, buffer, length, md, &ctx);
+ 			md->cs_final(digest, &ctx);
+ 			matches = bcmp(expected, digest, md->cs_size) == 0;
++			if (!matches && v18_cs_bad[0] == '\0') {
++				snprintf(v18_cs_bad, sizeof(v18_cs_bad), "%s@%llx:%02x%02x%02x%02x/%02x%02x%02x%02x",
++				    vp->v_name != NULL ? vp->v_name : "?",
++				    (unsigned long long)position,
++				    expected[0], expected[1], expected[2], expected[3],
++				    digest[0], digest[1], digest[2], digest[3]);
++			}
+ 			if (matches) {
+ 				bzero(derived, sizeof(derived));
+ 				for (size_t sub = 0; sub < length; sub += PAGE_SIZE) {
+@@ -6652,6 +6682,11 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
+ 		}
+ 	}
+ 	if (kr != KERN_SUCCESS) {
++		if (v18_cs_err[0] == '\0') {
++			snprintf(v18_cs_err, sizeof(v18_cs_err), "%s@%llx:kr%d",
++			    vp->v_name != NULL ? vp->v_name : "?",
++			    (unsigned long long)position, (int)kr);
++		}
+ 		os_atomic_inc(&cs_native4k_lazy_errors, relaxed);
+ 	}
+ 	const uint64_t end = mach_absolute_time();

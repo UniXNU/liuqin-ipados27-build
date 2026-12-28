@@ -132,9 +132,9 @@ loader = "firmware"
 title = "macOS 27.3 (liuqin)"
 dram_size = "0x80000000"
 skip_setup_tool = "scripts/seed-data-skip-setup.py"
-# v17 diagnostic: panic_screen=false keeps the plain text console; the big-font panic overlay wipes the
-# console rows below the top band and hid the V15 probe lines. Re-enable for release builds.
-panic_screen = false
+# v18: panic_screen=true puts the compact V18 diagnostic summary (lookup/mount/cs-lazy/mach_loader/WA)
+# on line 1 of the verified readable SCALE=3 panic overlay, alongside upstream sheng dyld 0x120000 workaround.
+panic_screen = true
 kernel_args = [
   "kt_fixed_zones=120",
   "-no_slto_panic",
