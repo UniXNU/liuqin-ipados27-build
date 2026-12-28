@@ -160,6 +160,7 @@ index 7ade2c6..83749f3 100644
 +	snprintf(buf, len, "BC:%d/%d/%d SR:%d/%d/%d LZ:off",
 +	    v19_blob_calls, v19_fadd_calls, v19_blob_fails,
 +	    v19_sr_calls, v19_sr_mount_rej, v19_sr_slide_calls);
++#endif
 +	{
 +		extern char v20_pid1_wbuf[192];
 +		extern uint32_t v20_pid1_wcalls;
@@ -177,7 +178,6 @@ index 7ade2c6..83749f3 100644
 +			    v20_pid1_wcalls, v20_pid1_last_fd, v20_pid1_wbuf);
 +		}
 +	}
-+#endif
 +}
 +
  unsigned long cs_validate_page_no_hash = 0;
