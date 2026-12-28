@@ -49,7 +49,7 @@ diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
 index b1ac3ad..9f12041 100644
 --- a/bsd/kern/kern_exit.c
 +++ b/bsd/kern/kern_exit.c
-@@ -2009,6 +2009,23 @@ proc_handle_critical_exit(proc_t p, int rv)
+@@ -2009,6 +2009,22 @@ proc_handle_critical_exit(proc_t p, int rv)
  	proc_crash_coredump(p);
  
  	sync(p, (void *)NULL, (int *)NULL);
@@ -60,10 +60,9 @@ index b1ac3ad..9f12041 100644
 +		extern int v18_ml_fail_cnt;
 +		extern char v18_ml_first[64];
 +		extern void v18_cs_summary(char *buf, size_t len);
-+		char v18_cs_buf[160];
++		char v18_cs_buf[240];
 +		v18_cs_summary(v18_cs_buf, sizeof(v18_cs_buf));
-+		snprintf(v18_panic_buf, sizeof(v18_panic_buf), "[%s %s WA:%d/%d%s%s] %s",
-+		    v18_lookup_str[0] ? v18_lookup_str : "L:?",
++		snprintf(v18_panic_buf, sizeof(v18_panic_buf), "[%s WA:%d/%d%s%s] %s",
 +		    v18_cs_buf,
 +		    v18_ml_wa_hits, v18_ml_fail_cnt,
 +		    v18_ml_first[0] ? ":" : "", v18_ml_first,
@@ -74,10 +73,42 @@ index b1ac3ad..9f12041 100644
  
  	if (p->p_exit_reason == OS_REASON_NULL) {
 diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
-index 7ade2c6..e03dde7 100644
+index 7ade2c6..83749f3 100644
 --- a/bsd/kern/ubc_subr.c
 +++ b/bsd/kern/ubc_subr.c
-@@ -5899,6 +5899,30 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
+@@ -4800,6 +4800,13 @@ ubc_cs_blob_add(
+ 	if (ret_blob) {
+ 		*ret_blob = NULL;
+ 	}
++	{
++		extern int v19_blob_calls, v19_fadd_calls;
++		v19_blob_calls++;
++		if (imgp == NULL) {
++			v19_fadd_calls++;
++		}
++	}
+ 
+ 	/*
+ 	 * Create the struct cs_blob abstract data type which will get attached to
+@@ -4811,6 +4818,8 @@ ubc_cs_blob_add(
+ 	 */
+ 	error = cs_blob_init_validated(addr, size, &tmp_blob, &cd);
+ 	if (error != 0) {
++		extern void v19_record_blob_fail(struct vnode *vp, int err, int stage);
++		v19_record_blob_fail(vp, error, 1);
+ 		printf("unable to create a validated cs_blob object: %d\n", error);
+ 		return error;
+ 	}
+@@ -5227,6 +5236,8 @@ ubc_cs_blob_add(
+ out:
+ 	if (error) {
+ 		if (error != EAGAIN) {
++			extern void v19_record_blob_fail(struct vnode *vp, int err, int stage);
++			v19_record_blob_fail(vp, error, 2);
+ 			printf("check_signature[pid: %d]: error = %d\n", proc_getpid(current_proc()), error);
+ 		}
+ 
+@@ -5900,6 +5911,57 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
  static void cs_text_fixup_hash(struct vnode *vp, memory_object_offset_t offset, const void *data,
      size_t length, const struct cs_hash *md, union cs_hash_union *ctx);
  
@@ -85,8 +116,28 @@ index 7ade2c6..e03dde7 100644
 +int v18_ml_wa_hits = 0;
 +int v18_ml_fail_cnt = 0;
 +char v18_ml_first[64];
++int v19_blob_calls = 0;
++int v19_fadd_calls = 0;
++int v19_blob_fails = 0;
++int v19_sr_calls = 0;
++int v19_sr_mount_rej = 0;
++int v19_sr_slide_calls = 0;
++char v19_sr_last[48];
++static char v19_blob_last[48];
++static char v19_lp_err[48];
 +static char v18_cs_bad[80];
 +static char v18_cs_err[64];
++
++void v19_record_blob_fail(struct vnode *vp, int err, int stage);
++void
++v19_record_blob_fail(struct vnode *vp, int err, int stage)
++{
++	v19_blob_fails++;
++	if (v19_blob_last[0] == '\0') {
++		snprintf(v19_blob_last, sizeof(v19_blob_last), "%s:s%de%d",
++		    (vp != NULLVP && vp->v_name != NULL) ? vp->v_name : "?", stage, err);
++	}
++}
 +
 +void v18_cs_summary(char *buf, size_t len);
 +void
@@ -95,20 +146,38 @@ index 7ade2c6..e03dde7 100644
 +#if defined(XNU_NATIVE_CS_HASH_CACHE) && XNU_NATIVE_CS_HASH_CACHE
 +	extern uint32_t cs_native4k_lazy;
 +	extern unsigned long cs_native4k_lazy_blobs, cs_native4k_lazy_blocks, cs_native4k_lazy_bad, cs_native4k_lazy_errors;
-+	snprintf(buf, len, "LZ%u:%lu/%lu/%lu/%lu%s%s%s%s",
++	snprintf(buf, len, "BC:%d/%d/%d%s%s%s%s SR:%d/%d/%d%s%s LZ%u:%lu/%lu/%lu/%lu%s%s%s%s",
++	    v19_blob_calls, v19_fadd_calls, v19_blob_fails,
++	    v19_blob_last[0] ? ":" : "", v19_blob_last,
++	    v19_lp_err[0] ? " LP:" : "", v19_lp_err,
++	    v19_sr_calls, v19_sr_mount_rej, v19_sr_slide_calls,
++	    v19_sr_last[0] ? ":" : "", v19_sr_last,
 +	    cs_native4k_lazy, cs_native4k_lazy_blobs, cs_native4k_lazy_blocks,
 +	    cs_native4k_lazy_bad, cs_native4k_lazy_errors,
 +	    v18_cs_bad[0] ? " B:" : "", v18_cs_bad,
 +	    v18_cs_err[0] ? " E:" : "", v18_cs_err);
 +#else
-+	snprintf(buf, len, "LZ:off");
++	snprintf(buf, len, "BC:%d/%d/%d SR:%d/%d/%d LZ:off",
++	    v19_blob_calls, v19_fadd_calls, v19_blob_fails,
++	    v19_sr_calls, v19_sr_mount_rej, v19_sr_slide_calls);
 +#endif
 +}
 +
  unsigned long cs_validate_page_no_hash = 0;
  unsigned long cs_validate_page_bad_hash = 0;
  #if defined(XNU_NATIVE_CS_HASH_CACHE) && XNU_NATIVE_CS_HASH_CACHE
-@@ -6626,6 +6649,13 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
+@@ -6235,6 +6297,10 @@ cs_native4k_prepare_measured(vnode_t vp, struct cs_blob *blob, bool image_activa
+ 	const uint64_t ticks = mach_absolute_time() - start;
+ 
+ 	if (error != 0 || (blob->csb_native4k_hashes == NULL && blob->csb_native4k_lazy == NULL)) {
++		if (v19_lp_err[0] == '\0') {
++			snprintf(v19_lp_err, sizeof(v19_lp_err), "%s:%d",
++			    (vp != NULLVP && vp->v_name != NULL) ? vp->v_name : "?", error);
++		}
+ 		os_atomic_inc(&cs_native4k_refused_blobs, relaxed);
+ 		return error;
+ 	}
+@@ -6627,6 +6693,13 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
  			cs_text_fixup_hash(vp, position, buffer, length, md, &ctx);
  			md->cs_final(digest, &ctx);
  			matches = bcmp(expected, digest, md->cs_size) == 0;
@@ -122,7 +191,7 @@ index 7ade2c6..e03dde7 100644
  			if (matches) {
  				bzero(derived, sizeof(derived));
  				for (size_t sub = 0; sub < length; sub += PAGE_SIZE) {
-@@ -6652,6 +6682,11 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
+@@ -6651,6 +6724,11 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
  		}
  	}
  	if (kr != KERN_SUCCESS) {
@@ -134,3 +203,47 @@ index 7ade2c6..e03dde7 100644
  		os_atomic_inc(&cs_native4k_lazy_errors, relaxed);
  	}
  	const uint64_t end = mach_absolute_time();
+diff --git a/bsd/vm/vm_unix.c b/bsd/vm/vm_unix.c
+--- a/bsd/vm/vm_unix.c
++++ b/bsd/vm/vm_unix.c
+@@ -1775,8 +1775,12 @@ after_root_check:
+ 		assert(rdir_vp != NULL);
+ #if defined(XNU_OWNER_CACHE_CARRIER) && XNU_OWNER_CACHE_CARRIER
+ 		boolean_t owner_carrier = FALSE;
+ #endif
++		{
++			extern int v19_sr_calls;
++			v19_sr_calls++;
++		}
+ 		if (srfmp->vp->v_mount != rdir_vp->v_mount) {
+ #if defined(XNU_OWNER_CACHE_CARRIER) && XNU_OWNER_CACHE_CARRIER
+ 			owner_carrier = native_owner_shared_cache_carrier(rdir_vp, srfmp->vp);
+ #endif
+@@ -1793,7 +1797,16 @@ after_root_check:
+ #if defined(XNU_OWNER_CACHE_CARRIER) && XNU_OWNER_CACHE_CARRIER
+ 			    && !owner_carrier
+ #endif
+ 			    ) {
++				{
++					extern int v19_sr_mount_rej;
++					extern char v19_sr_last[48];
++					v19_sr_mount_rej++;
++					if (v19_sr_last[0] == '\0') {
++						snprintf(v19_sr_last, sizeof(v19_sr_last), "%s:e%d",
++						    srfmp->vp->v_name != NULL ? srfmp->vp->v_name : "?", error);
++					}
++				}
+ 				SHARED_REGION_TRACE_ERROR(
+ 					("shared_region: %p [%d(%s)] map(%p:'%s'): "
+ 					"not on process' root volume nor preboot volume\n",
+@@ -2349,6 +2362,10 @@
+ 	uint32_t random_val;
+ 	uint32_t slide_amount;
+ 
++	{
++		extern int v19_sr_slide_calls;
++		v19_sr_slide_calls++;
++	}
+ #if defined(__arm64__)
+ 	/*
+ 	 * Darwin 26 caches fill almost all of this kernel's arm64 shared region and still name a 512 MiB maxSlide;
