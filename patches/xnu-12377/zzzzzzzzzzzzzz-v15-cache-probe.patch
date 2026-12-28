@@ -53,14 +53,14 @@ index b1ac3ad..9f12041 100644
  	proc_crash_coredump(p);
  
  	sync(p, (void *)NULL, (int *)NULL);
-+	char v18_panic_buf[384];
++	char v18_panic_buf[1024];
 +	if (p == initproc) {
 +		extern char v18_lookup_str[96];
 +		extern int v18_ml_wa_hits;
 +		extern int v18_ml_fail_cnt;
 +		extern char v18_ml_first[64];
 +		extern void v18_cs_summary(char *buf, size_t len);
-+		char v18_cs_buf[240];
++		char v18_cs_buf[768];
 +		v18_cs_summary(v18_cs_buf, sizeof(v18_cs_buf));
 +		snprintf(v18_panic_buf, sizeof(v18_panic_buf), "[%s WA:%d/%d%s%s] %s",
 +		    v18_cs_buf,
@@ -108,7 +108,7 @@ index 7ade2c6..83749f3 100644
  			printf("check_signature[pid: %d]: error = %d\n", proc_getpid(current_proc()), error);
  		}
  
-@@ -5900,6 +5911,57 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
+@@ -5900,6 +5911,74 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
  static void cs_text_fixup_hash(struct vnode *vp, memory_object_offset_t offset, const void *data,
      size_t length, const struct cs_hash *md, union cs_hash_union *ctx);
  
@@ -160,6 +160,23 @@ index 7ade2c6..83749f3 100644
 +	snprintf(buf, len, "BC:%d/%d/%d SR:%d/%d/%d LZ:off",
 +	    v19_blob_calls, v19_fadd_calls, v19_blob_fails,
 +	    v19_sr_calls, v19_sr_mount_rej, v19_sr_slide_calls);
++	{
++		extern char v20_pid1_wbuf[192];
++		extern uint32_t v20_pid1_wcalls;
++		extern int v20_pid1_last_fd;
++		extern uint32_t v20_fa_calls, v20_fa_pid1_calls, v20_fa_blob_hits;
++		extern uint32_t v20_fa_first_stage, v20_fa_last_stage, v20_fa_last_cmd;
++		extern int v20_fa_first_err, v20_fa_last_err;
++		size_t v20_n = strlen(buf);
++		if (v20_n < len) {
++			snprintf(buf + v20_n, len - v20_n,
++			    " FA:%u/%u/%u/%u/%d/%u/%u:%d W:%u/%d:%s",
++			    v20_fa_calls, v20_fa_pid1_calls, v20_fa_blob_hits,
++			    v20_fa_last_stage, v20_fa_last_err, v20_fa_last_cmd,
++			    v20_fa_first_stage, v20_fa_first_err,
++			    v20_pid1_wcalls, v20_pid1_last_fd, v20_pid1_wbuf);
++		}
++	}
 +#endif
 +}
 +
@@ -247,3 +264,257 @@ diff --git a/bsd/vm/vm_unix.c b/bsd/vm/vm_unix.c
  #if defined(__arm64__)
  	/*
  	 * Darwin 26 caches fill almost all of this kernel's arm64 shared region and still name a 512 MiB maxSlide;
+diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
+--- a/bsd/kern/sys_generic.c
++++ b/bsd/kern/sys_generic.c
+@@ -673,6 +673,66 @@
+ 	return error;
+ }
+ 
++/* v20 probe: capture pid 1 write/writev text tail for panic first line */
++#define V20_PID1_WBUF_SIZE 192
++extern char     v20_pid1_wbuf[V20_PID1_WBUF_SIZE];
++extern uint32_t v20_pid1_wlen;
++extern uint32_t v20_pid1_wcalls;
++extern int      v20_pid1_last_fd;
++
++char     v20_pid1_wbuf[V20_PID1_WBUF_SIZE] = { 0 };
++uint32_t v20_pid1_wlen = 0;
++uint32_t v20_pid1_wcalls = 0;
++int      v20_pid1_last_fd = -1;
++
++static void
++v20_pid1_capture_buf(struct proc *p, int fd, user_addr_t buf, user_size_t nbyte)
++{
++	char tmp[V20_PID1_WBUF_SIZE];
++	size_t to_copy;
++	size_t i;
++
++	if (p == NULL || proc_pid(p) != 1 || nbyte == 0 || fd < 0 || fd > 7) {
++		return;
++	}
++	v20_pid1_wcalls++;
++	v20_pid1_last_fd = fd;
++
++	to_copy = (nbyte > sizeof(tmp)) ? sizeof(tmp) : (size_t)nbyte;
++	if (copyin(buf, tmp, to_copy) != 0) {
++		return;
++	}
++
++	for (i = 0; i < to_copy; i++) {
++		unsigned char c = (unsigned char)tmp[i];
++		char outc;
++
++		if (c == '\r' || c == '\0') {
++			continue;
++		}
++		if (c == '\n') {
++			outc = '|';
++			if (v20_pid1_wlen > 0 && v20_pid1_wbuf[v20_pid1_wlen - 1] == '|') {
++				continue;
++			}
++		} else if (c >= 0x20 && c <= 0x7e) {
++			outc = (char)c;
++		} else {
++			continue;
++		}
++
++		if (v20_pid1_wlen >= (V20_PID1_WBUF_SIZE - 1)) {
++			uint32_t k;
++			for (k = 0; k < (V20_PID1_WBUF_SIZE - 2); k++) {
++				v20_pid1_wbuf[k] = v20_pid1_wbuf[k + 1];
++			}
++			v20_pid1_wlen = V20_PID1_WBUF_SIZE - 2;
++		}
++		v20_pid1_wbuf[v20_pid1_wlen++] = outc;
++		v20_pid1_wbuf[v20_pid1_wlen] = '\0';
++	}
++}
++
+ int
+ write_internal(struct proc *p, int fd, user_addr_t buf, user_size_t nbyte,
+     off_t offset, int flags, guardid_t *puguard, user_ssize_t *retval)
+@@ -684,6 +744,10 @@
+ 	if (nbyte > INT_MAX) {
+ 		*retval = 0;
+ 		return EINVAL;
++	}
++
++	if ((flags & FOF_OFFSET) == 0) {
++		v20_pid1_capture_buf(p, fd, buf, nbyte);
+ 	}
+ 
+ 	uio = uio_createwithbuffer(1, offset, spacetype, UIO_WRITE,
+@@ -782,6 +846,13 @@
+ 
+ 	if (error) {
+ 		goto out;
++	}
++
++	if ((flags & FOF_OFFSET) == 0 && p != NULL && proc_pid(p) == 1) {
++		int v20_i;
++		for (v20_i = 0; v20_i < iovcnt; v20_i++) {
++			v20_pid1_capture_buf(p, fd, iovp[v20_i].iov_base, iovp[v20_i].iov_len);
++		}
+ 	}
+ 
+ 	error = writev_internal(p, fd, uio, flags, puguard, retval);
+diff --git a/bsd/kern/kern_descrip.c b/bsd/kern/kern_descrip.c
+--- a/bsd/kern/kern_descrip.c
++++ b/bsd/kern/kern_descrip.c
+@@ -2646,6 +2646,36 @@
+ 
+ #define VFS_PRIV_DIRLSEEK_ENTITLEMENT \
+ 	"com.apple.private.vfs.dirlseek"
++
++/* v20 probe: track F_ADDSIGS / F_ADDFILESIGS* calls and first early-exit error */
++extern uint32_t v20_fa_calls;
++extern uint32_t v20_fa_pid1_calls;
++extern uint32_t v20_fa_blob_hits;
++extern uint32_t v20_fa_first_stage;
++extern int      v20_fa_first_err;
++extern uint32_t v20_fa_last_stage;
++extern int      v20_fa_last_err;
++extern uint32_t v20_fa_last_cmd;
++
++uint32_t v20_fa_calls = 0;
++uint32_t v20_fa_pid1_calls = 0;
++uint32_t v20_fa_blob_hits = 0;
++uint32_t v20_fa_first_stage = 0;
++int      v20_fa_first_err = 0;
++uint32_t v20_fa_last_stage = 0;
++int      v20_fa_last_err = 0;
++uint32_t v20_fa_last_cmd = 0;
++
++static inline void
++v20_fa_rec(uint32_t stage, int err)
++{
++	v20_fa_last_stage = stage;
++	v20_fa_last_err = err;
++	if (v20_fa_first_err == 0 && err != 0) {
++		v20_fa_first_stage = stage;
++		v20_fa_first_err = err;
++	}
++}
+ 
+ /*
+  * sys_fcntl_nocancel
+@@ -4078,8 +4108,15 @@
+ 		    offsetof(struct user_fsignatures, fs_cdhash /* first output element */) :
+ 		    offsetof(struct user_fsignatures, fs_fsignatures_size /* compat */));
+ 
++		v20_fa_calls++;
++		if (p != NULL && proc_pid(p) == 1) {
++			v20_fa_pid1_calls++;
++		}
++		v20_fa_last_cmd = (uint32_t)cmd;
++
+ 		if (fp->f_type != DTYPE_VNODE) {
+ 			error = EBADF;
++			v20_fa_rec(1, error);
+ 			goto out;
+ 		}
+ 		vp = (struct vnode *)fp_get_data(fp);
+@@ -4096,6 +4133,7 @@
+ 
+ 		error = vnode_getwithref(vp);
+ 		if (error) {
++			v20_fa_rec(2, error);
+ 			goto outdrop;
+ 		}
+ 
+@@ -4104,6 +4142,7 @@
+ 		} else {
+ 			if (cmd == F_ADDFILESIGS_INFO) {
+ 				error = EINVAL;
++				v20_fa_rec(3, error);
+ 				vnode_put(vp);
+ 				goto outdrop;
+ 			}
+@@ -4117,6 +4156,7 @@
+ 		}
+ 
+ 		if (error) {
++			v20_fa_rec(3, error);
+ 			vnode_put(vp);
+ 			goto outdrop;
+ 		}
+@@ -4126,12 +4166,14 @@
+ 		 */
+ 		blob = ubc_cs_blob_get(vp, CPU_TYPE_ANY, CPU_SUBTYPE_ANY, fs.fs_file_start);
+ 		if (blob != NULL) {
++			v20_fa_blob_hits++;
+ 			/* If this is for dyld_sim revalidate the blob */
+ 			if (cmd == F_ADDFILESIGS_FOR_DYLD_SIM) {
+ 				error = ubc_cs_blob_revalidate(vp, blob, NULL, blob_add_flags, proc_platform(p));
+ 				if (error) {
+ 					blob = NULL;
+ 					if (error != EAGAIN) {
++						v20_fa_rec(5, error);
+ 						vnode_put(vp);
+ 						goto outdrop;
+ 					}
+@@ -4152,6 +4194,7 @@
+ #define CS_MAX_BLOB_SIZE (40ULL * 1024ULL * 1024ULL)
+ 			if (fs.fs_blob_size > CS_MAX_BLOB_SIZE) {
+ 				error = E2BIG;
++				v20_fa_rec(6, error);
+ 				vnode_put(vp);
+ 				goto outdrop;
+ 			}
+@@ -4160,6 +4203,7 @@
+ 			kr = ubc_cs_blob_allocate(&kernel_blob_addr, &kernel_blob_size);
+ 			if (kr != KERN_SUCCESS || kernel_blob_size < fs.fs_blob_size) {
+ 				error = ENOMEM;
++				v20_fa_rec(7, error);
+ 				vnode_put(vp);
+ 				goto outdrop;
+ 			}
+@@ -4188,6 +4232,7 @@
+ 			}
+ 
+ 			if (error) {
++				v20_fa_rec(8, error);
+ 				ubc_cs_blob_deallocate(kernel_blob_addr,
+ 				    kernel_blob_size);
+ 				vnode_put(vp);
+@@ -4209,6 +4254,7 @@
+ 
+ 			/* ubc_blob_add() has consumed "kernel_blob_addr" if it is zeroed */
+ 			if (error) {
++				v20_fa_rec(9, error);
+ 				if (kernel_blob_addr) {
+ 					ubc_cs_blob_deallocate(kernel_blob_addr,
+ 					    kernel_blob_size);
+@@ -4236,6 +4282,7 @@
+ 			error = copyout(&end_offset, argp, sizeof(end_offset));
+ 
+ 			if (error) {
++				v20_fa_rec(10, error);
+ 				vnode_put(vp);
+ 				goto outdrop;
+ 			}
+@@ -4253,6 +4300,7 @@
+ 					    (vm_address_t)argp + offsetof(struct user_fsignatures, fs_cdhash),
+ 					    USER_FSIGNATURES_CDHASH_LEN);
+ 					if (error) {
++						v20_fa_rec(11, error);
+ 						vnode_put(vp);
+ 						goto outdrop;
+ 					}
+@@ -4261,6 +4309,7 @@
+ 					    (vm_address_t)argp + offsetof(struct user_fsignatures, fs_hash_type),
+ 					    sizeof(int));
+ 					if (error) {
++						v20_fa_rec(11, error);
+ 						vnode_put(vp);
+ 						goto outdrop;
+ 					}
+@@ -4268,6 +4317,7 @@
+ 			}
+ 		}
+ 
++		v20_fa_rec(99, 0);
+ 		(void) vnode_put(vp);
+ 		break;
+ 	}
