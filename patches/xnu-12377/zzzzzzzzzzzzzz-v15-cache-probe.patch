@@ -233,7 +233,27 @@ index 7ade2c6..83749f3 100644
 diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
 --- a/bsd/kern/sys_generic.c
 +++ b/bsd/kern/sys_generic.c
-@@ -396,11 +396,20 @@
+@@ -158,6 +158,19 @@
+ /* for entitlement check */
+ #include <IOKit/IOBSD.h>
+ 
++/* v22 probe globals: must be declared before pread_nocancel() uses them */
++#define V22_WBUF_SIZE 160
++char     v22_wbuf[V22_WBUF_SIZE] = { 0 };
++uint32_t v22_wlen = 0;
++uint32_t v22_wcalls = 0;
++int      v22_wlast_fd = -1;
++int      v22_pread_n = 0;
++int      v22_pread_err = 0;
++long long v22_pread_bytes = -1;
++extern int v22_o_cache;
++extern int v22_o_crypt;
++static uint32_t v22_wlock = 0;
++
+ /* XXX should be in a header file somewhere */
+ extern kern_return_t IOBSDGetPlatformUUID(__darwin_uuid_t uuid, mach_timespec_t timeoutp);
+ 
+@@ -396,11 +409,20 @@
  int
  pread_nocancel(struct proc *p, struct pread_nocancel_args *uap, user_ssize_t *retval)
  {
@@ -255,23 +275,11 @@ diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
  }
  
  /*
-@@ -673,6 +682,76 @@
+@@ -673,6 +695,64 @@
  	return error;
  }
  
 +/* v22 probe: capture pid 1 stdout/stderr tail for panic first line (spinlock-protected) */
-+#define V22_WBUF_SIZE 160
-+char     v22_wbuf[V22_WBUF_SIZE] = { 0 };
-+uint32_t v22_wlen = 0;
-+uint32_t v22_wcalls = 0;
-+int      v22_wlast_fd = -1;
-+int      v22_pread_n = 0;
-+int      v22_pread_err = 0;
-+long long v22_pread_bytes = -1;
-+extern int v22_o_cache;
-+extern int v22_o_crypt;
-+static uint32_t v22_wlock = 0;
-+
 +static void
 +v22_w_append(const char *tmp, size_t n)
 +{
@@ -332,7 +340,7 @@ diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
  int
  write_internal(struct proc *p, int fd, user_addr_t buf, user_size_t nbyte,
      off_t offset, int flags, guardid_t *puguard, user_ssize_t *retval)
-@@ -684,6 +763,10 @@
+@@ -684,6 +764,10 @@
  	if (nbyte > INT_MAX) {
  		*retval = 0;
  		return EINVAL;
@@ -343,7 +351,7 @@ diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
  	}
  
  	uio = uio_createwithbuffer(1, offset, spacetype, UIO_WRITE,
-@@ -782,6 +865,13 @@
+@@ -782,6 +866,13 @@
  
  	if (error) {
  		goto out;
@@ -427,7 +435,7 @@ diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
  	    segflg, path, ctx);
  
  	error = open1at(ctx, ndp, flags, vap, NULL, NULL, retval, fd, AUTH_OPEN_NOAUTHFD);
-+	if (segflg == UIO_USERSPACE) { if (segflg == UIO_USERSPACE) { v22_path_rec(ctx, path, error, retval, 0); } }
++	if (segflg == UIO_USERSPACE) { v22_path_rec(ctx, path, error, retval, 0); }
  
  out:
  	kfree_type(typeof(*__open_data), __open_data);
