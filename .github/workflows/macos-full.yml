@@ -140,6 +140,44 @@ jobs:
             echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
           fi
 
+      - name: Ensure fdtput and fdtget (dtc companion tools)
+        run: |
+          set -euo pipefail
+          if command -v fdtput >/dev/null 2>&1 && command -v fdtget >/dev/null 2>&1; then
+            echo "fdtput/fdtget already available"
+            command -v fdtput
+            command -v fdtget
+            exit 0
+          fi
+          echo "fdtput/fdtget missing; attempting Homebrew dtc repair"
+          if command -v brew >/dev/null 2>&1; then
+            brew reinstall dtc || brew install dtc || true
+            DTC_PREFIX="$(brew --prefix dtc 2>/dev/null || true)"
+            if [ -n "$DTC_PREFIX" ] && [ -x "$DTC_PREFIX/bin/fdtput" ]; then
+              echo "$DTC_PREFIX/bin" >> "$GITHUB_PATH"
+              export PATH="$DTC_PREFIX/bin:$PATH"
+            fi
+          fi
+          if command -v fdtput >/dev/null 2>&1 && command -v fdtget >/dev/null 2>&1; then
+            echo "dtc tools restored via Homebrew"
+            command -v fdtput
+            exit 0
+          fi
+          echo "Homebrew dtc is still incomplete; building dtc 1.7.2 from source"
+          command -v flex || true
+          command -v bison || true
+          DTC_BUILD="$RUNNER_TEMP/dtc-build"
+          DTC_PREFIX="$RUNNER_TEMP/dtc-1.7.2"
+          rm -rf "$DTC_BUILD" "$DTC_PREFIX"
+          mkdir -p "$DTC_BUILD"
+          cd "$DTC_BUILD"
+          curl -fsSL --retry 3 -o dtc.tar.xz https://www.kernel.org/pub/software/utils/dtc/dtc-1.7.2.tar.xz
+          tar -xf dtc.tar.xz
+          make -C dtc-1.7.2 -j4 NO_PYTHON=1 NO_YAML=1 PREFIX="$DTC_PREFIX" install
+          echo "$DTC_PREFIX/bin" >> "$GITHUB_PATH"
+          "$DTC_PREFIX/bin/fdtput" --version
+          "$DTC_PREFIX/bin/fdtget" --version
+
       - name: Report toolchain and disk
         run: |
           sw_vers
