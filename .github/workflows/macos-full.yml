@@ -173,7 +173,7 @@ jobs:
           cd "$DTC_BUILD"
           curl -fsSL --retry 3 -o dtc.tar.xz https://www.kernel.org/pub/software/utils/dtc/dtc-1.7.2.tar.xz
           tar -xf dtc.tar.xz
-          make -C dtc-1.7.2 -j4 NO_PYTHON=1 NO_YAML=1 PREFIX="$DTC_PREFIX" install
+          make -C dtc-1.7.2 -j4 NO_PYTHON=1 NO_YAML=1 PREFIX="$DTC_PREFIX" EXTRA_CFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-sign-compare" install
           echo "$DTC_PREFIX/bin" >> "$GITHUB_PATH"
           "$DTC_PREFIX/bin/fdtput" --version
           "$DTC_PREFIX/bin/fdtget" --version
