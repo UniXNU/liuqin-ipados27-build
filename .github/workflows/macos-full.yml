@@ -166,6 +166,23 @@ jobs:
           echo "Homebrew dtc is still incomplete; building dtc 1.7.2 from source"
           command -v flex || true
           command -v bison || true
+          # bison needs a real GNU m4; pick one explicitly instead of whatever PATH m4 resolves to.
+          M4_BIN=""
+          for c in /Library/Developer/CommandLineTools/usr/bin/m4 /Applications/Xcode*/Contents/Developer/usr/bin/m4 /Applications/Xcode*/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/m4 /usr/bin/gm4 /usr/bin/m4 /usr/local/opt/m4/bin/m4 /opt/homebrew/opt/m4/bin/m4 /usr/local/bin/m4; do
+            if [ -x "$c" ] && "$c" --version 2>/dev/null | grep -q "GNU M4"; then
+              M4_BIN="$c"
+              break
+            fi
+          done
+          if [ -z "$M4_BIN" ]; then
+            echo "no GNU m4 found; m4 diagnostics:"
+            command -v m4 || true
+            m4 --version 2>&1 | head -3 || true
+            exit 1
+          fi
+          echo "using GNU m4: $M4_BIN ($($M4_BIN --version | head -1))"
+          export M4="$M4_BIN"
+          export PKG_CONFIG=/usr/bin/false
           DTC_BUILD="$RUNNER_TEMP/dtc-build"
           DTC_PREFIX="$RUNNER_TEMP/dtc-1.7.2"
           rm -rf "$DTC_BUILD" "$DTC_PREFIX"
