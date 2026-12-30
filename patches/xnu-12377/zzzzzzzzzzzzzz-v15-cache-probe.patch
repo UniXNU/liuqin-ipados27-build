@@ -342,7 +342,7 @@ index 7ade2c6..83749f3 100644
 +			    v25_err[3], v25_type[3], v25_size[3],
 +			    v25_err[4], v25_type[4], v25_size[4],
 +			    v25_err[5], v25_type[5], v25_size[5],
-+			    v25_err[6], v25_type[6], v25_size[6]
++			    v25_err[6], v25_type[6], v25_size[6],
 +			    v25_rd_err, v25_rd_resid, v25_rd_b0,
 +			    v22_pread_fd, v22_pread_off, v22_pread_req);
 +		}
