@@ -101,9 +101,9 @@ index f2b0e86..671031c 100644
 +					v25_type[v25_i] = v25_vp->v_type;
 +					struct vnode_attr v25_va;
 +					VATTR_INIT(&v25_va);
-+					VATTR_WANTED(&v25_va, va_size);
++					VATTR_WANTED(&v25_va, va_data_size);
 +					if (vnode_getattr(v25_vp, &v25_va, vfs_context_current()) == 0) {
-+						v25_size[v25_i] = (long long)v25_va.va_size;
++						v25_size[v25_i] = (long long)v25_va.va_data_size;
 +					} else {
 +						v25_size[v25_i] = -2;
 +					}
@@ -1043,9 +1043,9 @@ index 8ab165e..9bd5239 100644
 +						{
 +							struct vnode_attr bva;
 +							VATTR_INIT(&bva);
-+							VATTR_WANTED(&bva, va_size);
++							VATTR_WANTED(&bva, va_data_size);
 +							if (vnode_getattr(vp, &bva, ctx) == 0) {
-+								v24_bypass_size = (long long)bva.va_size;
++								v24_bypass_size = (long long)bva.va_data_size;
 +							} else {
 +								v24_bypass_size = -2;
 +							}
