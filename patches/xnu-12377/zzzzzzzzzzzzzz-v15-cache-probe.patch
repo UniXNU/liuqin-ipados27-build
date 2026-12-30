@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index f2b0e86..671031c 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -11049,6 +11049,46 @@ load_init_program(proc_t p)
+@@ -11049,6 +11049,88 @@ load_init_program(proc_t p)
  	}
  #endif
  #endif
@@ -16,7 +16,18 @@ index f2b0e86..671031c 100644
 +			"/System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
 +			"/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
 +		};
++		static const char *const v23_paths[] = {
++			"/System/Library/dyld/dyld_shared_cache_arm64e",
++			"/System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
++			"/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
++			"/private/preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
++			"/private/var/ngpu/preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
++		};
 +		extern char v18_lookup_str[96];
++		extern int v23_vtype[7];
++		extern int v23_kopen[5];
++		extern int v23_good_idx;
++		extern char v23_good_dir[96];
 +		int v15_err[7];
 +		mount_t v18_root_mp = rootvnode != NULLVP ? rootvnode->v_mount : NULL;
 +		mount_t v18_pb_mp = NULL;
@@ -34,10 +45,41 @@ index f2b0e86..671031c 100644
 +			printf("V21 p%d\n", (int)v15_i);
 +			v15_err[v15_i] = vnode_lookup(v15_paths[v15_i], 0, &v15_vp, vfs_context_current());
 +			if (v15_vp != NULLVP) {
++				v23_vtype[v15_i] = v15_vp->v_type;
 +				if (v15_i == 4) v18_c5_mp = v15_vp->v_mount;
 +				if (v15_i == 6) v18_c6_mp = v15_vp->v_mount;
 +				vnode_put(v15_vp);
 +			}
++		}
++		for (int v23_i = 0; v23_i < 5; v23_i++) {
++			vnode_t v23_vp = NULLVP;
++			int v23_err = vnode_open(v23_paths[v23_i], FREAD, 0, 0, &v23_vp, vfs_context_current());
++			v23_kopen[v23_i] = v23_err;
++			if (v23_err == 0 && v23_vp != NULLVP) {
++				(void)vnode_close(v23_vp, FREAD, vfs_context_current());
++				if (v23_good_idx < 0) {
++					size_t v23_len = strlen(v23_paths[v23_i]);
++					while (v23_len > 0 && v23_paths[v23_i][v23_len - 1] != '/') {
++						v23_len--;
++					}
++					if (v23_len > 0 && v23_len < sizeof(v23_good_dir)) {
++						memcpy(v23_good_dir, v23_paths[v23_i], v23_len);
++						v23_good_dir[v23_len] = '\0';
++					}
++					v23_good_idx = v23_i;
++				}
++			}
++		}
++		if (v23_good_idx < 0 && v23_vtype[4] >= 0) {
++			size_t v23_len = strlen(v23_paths[0]);
++			while (v23_len > 0 && v23_paths[0][v23_len - 1] != '/') {
++				v23_len--;
++			}
++			if (v23_len > 0 && v23_len < sizeof(v23_good_dir)) {
++				memcpy(v23_good_dir, v23_paths[0], v23_len);
++				v23_good_dir[v23_len] = '\0';
++			}
++			v23_good_idx = 0;
 +		}
 +		printf("V21 done\n");
 +		snprintf(v18_lookup_str, sizeof(v18_lookup_str), "L:%d,%d,%d,%d,%d,%d,%d M:%d%d",
@@ -50,21 +92,21 @@ index f2b0e86..671031c 100644
  	(void) memorystatus_init_at_boot_snapshot();
  #endif /* CONFIG_MEMORYSTATUS */
 diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
-index b1ac3ad..9f12041 100644
+index b5633e4..f742e6c 100644
 --- a/bsd/kern/kern_exit.c
 +++ b/bsd/kern/kern_exit.c
-@@ -2009,6 +2009,22 @@ proc_handle_critical_exit(proc_t p, int rv)
+@@ -2008,6 +2008,22 @@ proc_handle_critical_exit(proc_t p, int rv)
  	proc_crash_coredump(p);
  
  	sync(p, (void *)NULL, (int *)NULL);
-+	char v18_panic_buf[640];
++	char v18_panic_buf[1024];
 +	if (p == initproc) {
 +		extern char v18_lookup_str[96];
 +		extern int v18_ml_wa_hits;
 +		extern int v18_ml_fail_cnt;
 +		extern char v18_ml_first[64];
 +		extern void v18_cs_summary(char *buf, size_t len);
-+		char v18_cs_buf[512];
++		char v18_cs_buf[768];
 +		v18_cs_summary(v18_cs_buf, sizeof(v18_cs_buf));
 +		snprintf(v18_panic_buf, sizeof(v18_panic_buf), "[%s WA:%d/%d%s%s] %s",
 +		    v18_cs_buf,
@@ -112,7 +154,7 @@ index 7ade2c6..83749f3 100644
  			printf("check_signature[pid: %d]: error = %d\n", proc_getpid(current_proc()), error);
  		}
  
-@@ -5900,6 +5911,80 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
+@@ -5900,6 +5911,105 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
  static void cs_text_fixup_hash(struct vnode *vp, memory_object_offset_t offset, const void *data,
      size_t length, const struct cs_hash *md, union cs_hash_union *ctx);
  
@@ -131,6 +173,23 @@ index 7ade2c6..83749f3 100644
 +static char v19_lp_err[48];
 +static char v18_cs_bad[80];
 +static char v18_cs_err[64];
++int v23_vtype[7] = { -1, -1, -1, -1, -1, -1, -1 };
++int v23_kopen[5] = { -999, -999, -999, -999, -999 };
++int v23_good_idx = -1;
++char v23_good_dir[96];
++int v23_cur = 0;
++int v23_stage = 0;
++int v23_stage_err = 0;
++int v23_fail_stage = 0;
++int v23_fail_err = 0;
++int v23_fail_flags = -1;
++int v23_fail_fd = -999;
++int v23_dir_res = -999;
++int v23_dir_flags = -1;
++int v23_cur_flags = -1;
++int v23_cur_fd = -999;
++char v23_fail_path[64];
++char v23_cur_path[64];
 +
 +void v19_record_blob_fail(struct vnode *vp, int err, int stage);
 +void
@@ -175,17 +234,25 @@ index 7ade2c6..83749f3 100644
 +		extern int v22_wlast_fd;
 +		extern int v22_pread_n, v22_pread_err;
 +		extern long long v22_pread_bytes;
++		extern int v23_fail_stage, v23_fail_err, v23_fail_flags, v23_fail_fd, v23_dir_res, v23_dir_flags, v23_good_idx;
++		extern int v23_kopen[5], v23_vtype[7];
++		extern char v23_fail_path[64];
 +		size_t v20_n = strlen(buf);
 +		if (v20_n < len) {
 +			snprintf(buf + v20_n, len - v20_n,
-+			    " %s FA:%u/%u/%u/%u/%d/%u/%u:%d O:%d/%d/%d/%d P:%d/%d/%lld W:%u/%d:%s",
++			    " %s FA:%u/%u/%u/%u/%d/%u/%u:%d O:%d/%d/%d/%d P:%d/%d/%lld W:%u/%d:%s Q:%d/%d/%x/%d:%s D:%d/%d K:%d/%d/%d/%d/%d V:%d/%d/%d G:%d",
 +			    v18_lookup_str,
 +			    v20_fa_calls, v20_fa_pid1_calls, v20_fa_blob_hits,
 +			    v20_fa_last_stage, v20_fa_last_err, v20_fa_last_cmd,
 +			    v20_fa_first_stage, v20_fa_first_err,
 +			    v22_o_dir, v22_o_cache, v22_o_crypt, v22_s_cache,
 +			    v22_pread_n, v22_pread_err, v22_pread_bytes,
-+			    v22_wcalls, v22_wlast_fd, v22_wbuf);
++			    v22_wcalls, v22_wlast_fd, v22_wbuf,
++			    v23_fail_stage, v23_fail_err, v23_fail_flags, v23_fail_fd, v23_fail_path,
++			    v23_dir_res, v23_dir_flags,
++			    v23_kopen[0], v23_kopen[1], v23_kopen[2], v23_kopen[3], v23_kopen[4],
++			    v23_vtype[4], v23_vtype[5], v23_vtype[6],
++			    v23_good_idx);
 +		}
 +	}
 +}
@@ -193,7 +260,7 @@ index 7ade2c6..83749f3 100644
  unsigned long cs_validate_page_no_hash = 0;
  unsigned long cs_validate_page_bad_hash = 0;
  #if defined(XNU_NATIVE_CS_HASH_CACHE) && XNU_NATIVE_CS_HASH_CACHE
-@@ -6235,6 +6297,10 @@ cs_native4k_prepare_measured(vnode_t vp, struct cs_blob *blob, bool image_activa
+@@ -6235,6 +6345,10 @@ cs_native4k_prepare_measured(vnode_t vp, struct cs_blob *blob, bool image_activa
  	const uint64_t ticks = mach_absolute_time() - start;
  
  	if (error != 0 || (blob->csb_native4k_hashes == NULL && blob->csb_native4k_lazy == NULL)) {
@@ -204,7 +271,7 @@ index 7ade2c6..83749f3 100644
  		os_atomic_inc(&cs_native4k_refused_blobs, relaxed);
  		return error;
  	}
-@@ -6627,6 +6693,13 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
+@@ -6627,6 +6741,13 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
  			cs_text_fixup_hash(vp, position, buffer, length, md, &ctx);
  			md->cs_final(digest, &ctx);
  			matches = bcmp(expected, digest, md->cs_size) == 0;
@@ -218,7 +285,7 @@ index 7ade2c6..83749f3 100644
  			if (matches) {
  				bzero(derived, sizeof(derived));
  				for (size_t sub = 0; sub < length; sub += PAGE_SIZE) {
-@@ -6651,6 +6724,11 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
+@@ -6651,6 +6772,11 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
  		}
  	}
  	if (kr != KERN_SUCCESS) {
@@ -366,9 +433,10 @@ diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
  
  	error = writev_internal(p, fd, uio, flags, puguard, retval);
 diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
+index 942dc24..b7e669c 100644
 --- a/bsd/vfs/vfs_syscalls.c
 +++ b/bsd/vfs/vfs_syscalls.c
-@@ -5385,6 +5385,62 @@
+@@ -5385,6 +5385,149 @@ open_dprotected_np(__unused proc_t p, struct open_dprotected_np_args *uap, int32
  	           uap->class, uap->dpflags, AT_FDCWD, AUTH_OPEN_NOAUTHFD, UIO_USERSPACE, retval);
  }
  
@@ -393,8 +461,81 @@ diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
 +	return 0;
 +}
 +
++/* v23 probe externs: exact failure location and kernel-open path test */
++extern int v23_cur, v23_stage, v23_stage_err;
++extern int v23_fail_stage, v23_fail_err, v23_fail_flags, v23_fail_fd;
++extern int v23_dir_res, v23_dir_flags;
++extern int v23_cur_flags, v23_cur_fd;
++extern char v23_fail_path[64], v23_cur_path[64], v23_good_dir[96];
++extern int v23_good_idx;
++
++void
++v23_stage_note(int stage, int err)
++{
++	if (v23_cur) {
++		v23_stage = stage;
++		if (err != 0 && v23_stage_err == 0) {
++			v23_stage_err = err;
++		}
++	}
++}
++
 +static void
-+v22_path_rec(vfs_context_t ctx, user_addr_t upath, int error, const int *retval, int is_stat)
++v23_note_open(vfs_context_t ctx, user_addr_t upath, int flags, int fd)
++{
++	proc_t p = vfs_context_proc(ctx);
++	char buf[128];
++	size_t len = 0;
++
++	if (p == NULL || proc_getpid(p) != 1 || upath == USER_ADDR_NULL) {
++		return;
++	}
++	if (copyinstr(upath, buf, sizeof(buf), &len) != 0) {
++		return;
++	}
++	if (!v22_strhas(buf, "dyld_shared_cache")) {
++		return;
++	}
++	v23_cur = 1;
++	v23_stage = 0;
++	v23_stage_err = 0;
++	v23_cur_flags = flags;
++	v23_cur_fd = fd;
++	strlcpy(v23_cur_path, buf, sizeof(v23_cur_path));
++}
++
++static void
++v23_maybe_rewrite(vfs_context_t ctx, user_addr_t *ppath, int *pfd, enum uio_seg *pseg)
++{
++	proc_t p = vfs_context_proc(ctx);
++	char buf[128];
++	size_t len = 0;
++	static char v23_abs_path[192];
++
++	if (p == NULL || proc_getpid(p) != 1 || *pseg != UIO_USERSPACE) {
++		return;
++	}
++	if (v23_good_idx < 0 || v23_good_dir[0] == '\0' || *ppath == USER_ADDR_NULL) {
++		return;
++	}
++	if (copyinstr(*ppath, buf, sizeof(buf), &len) != 0) {
++		return;
++	}
++	if (buf[0] == '/' || !v22_strhas(buf, "dyld_shared_cache")) {
++		return;
++	}
++	if (strlen(v23_good_dir) + len >= sizeof(v23_abs_path)) {
++		return;
++	}
++	strlcpy(v23_abs_path, v23_good_dir, sizeof(v23_abs_path));
++	strlcat(v23_abs_path, buf, sizeof(v23_abs_path));
++	*ppath = (user_addr_t)(uintptr_t)v23_abs_path;
++	*pfd = AT_FDCWD;
++	*pseg = UIO_SYSSPACE;
++}
++
++static void
++v22_path_rec(vfs_context_t ctx, user_addr_t upath, int error, const int *retval, int is_stat, int flags, int fd)
 +{
 +	proc_t p = vfs_context_proc(ctx);
 +	char buf[192];
@@ -426,24 +567,57 @@ diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
 +	} else if (v22_o_dir == 0) {
 +		v22_o_dir = val;
 +	}
++	if (!is_stat) {
++		if (v22_strhas(buf, "dyld_shared_cache")) {
++			if (error != 0 && v23_fail_err == 0) {
++				v23_fail_err = error;
++				v23_fail_stage = v23_stage;
++				v23_fail_flags = flags;
++				v23_fail_fd = fd;
++				strlcpy(v23_fail_path, buf, sizeof(v23_fail_path));
++			}
++		} else if (v23_dir_res == -999) {
++			v23_dir_res = val;
++			v23_dir_flags = flags;
++		}
++	}
 +}
 +
  static int
  openat_internal(vfs_context_t ctx, user_addr_t path, int flags, int mode,
      int fd, enum uio_seg segflg, int *retval, uint64_t *objidp, fsid_t *fsidp)
-@@ -5423,6 +5479,7 @@
+@@ -5419,10 +5562,26 @@ openat_internal(vfs_context_t ctx, user_addr_t path, int flags, int mode,
+ 		VATTR_SET(vap, va_fsid64, *fsidp);
+ 	}
+ 
++	user_addr_t v23_path0 = path;
++	int v23_fd0 = fd;
++	enum uio_seg v23_seg0 = segflg;
++	if (segflg == UIO_USERSPACE) {
++		v23_note_open(ctx, path, flags, fd);
++		v23_maybe_rewrite(ctx, &path, &fd, &segflg);
++	}
++
+ 	NDINIT(ndp, LOOKUP, OP_OPEN, FOLLOW | AUDITVNPATH1,
  	    segflg, path, ctx);
  
  	error = open1at(ctx, ndp, flags, vap, NULL, NULL, retval, fd, AUTH_OPEN_NOAUTHFD);
-+	if (segflg == UIO_USERSPACE) { v22_path_rec(ctx, path, error, retval, 0); }
++	if (v23_seg0 == UIO_USERSPACE) {
++		v22_path_rec(ctx, v23_path0, error, retval, 0, flags, v23_fd0);
++	}
++	if (v23_cur) {
++		v23_cur = 0;
++		v23_stage = 0;
++		v23_stage_err = 0;
++	}
  
  out:
  	kfree_type(typeof(*__open_data), __open_data);
-@@ -7549,6 +7606,7 @@
+@@ -7549,6 +7708,7 @@ fstatat_internal(vfs_context_t ctx, user_addr_t path, user_addr_t ub,
  		}
  	}
  out:
-+	if (segflg == UIO_USERSPACE) { v22_path_rec(ctx, path, error, NULL, 1); }
++	if (segflg == UIO_USERSPACE) { v22_path_rec(ctx, path, error, NULL, 1, 0, -1); }
  	if (ndp) {
  		kfree_type(struct nameidata, ndp);
  	}
@@ -650,3 +824,98 @@ diff --git a/bsd/vm/vm_unix.c b/bsd/vm/vm_unix.c
  #if defined(__arm64__)
  	/*
  	 * Darwin 26 caches fill almost all of this kernel's arm64 shared region and still name a 512 MiB maxSlide;
+diff --git a/bsd/vfs/vfs_vnops.c b/bsd/vfs/vfs_vnops.c
+index 8ab165e..0ba859f 100644
+--- a/bsd/vfs/vfs_vnops.c
++++ b/bsd/vfs/vfs_vnops.c
+@@ -406,6 +406,7 @@ vn_open_auth(struct nameidata *ndp, int *fmodep, struct vnode_attr *vap, vnode_t
+ 	boolean_t batched;
+ 	boolean_t ref_failed;
+ 	int nretries = 0, max_retries = 10;
++	extern void v23_stage_note(int stage, int err);
+ 
+ again:
+ 	vp = NULL;
+@@ -416,11 +417,13 @@ again:
+ 	ref_failed = FALSE;
+ 	fmode = *fmodep;
+ 	origcnflags = ndp->ni_cnd.cn_flags;
++	v23_stage_note(1, 0);
+ 
+ 	if (VATTR_IS_ACTIVE(vap, va_dataprotect_flags)) {
+ 		if ((authvp != NULLVP)
+ 		    && !ISSET(vap->va_dataprotect_flags, VA_DP_AUTHENTICATE)) {
+ 			error = EINVAL;
++			v23_stage_note(2, error);
+ 			goto out;
+ 		}
+ 		// If raw encrypted mode is requested, handle that here
+@@ -431,6 +434,7 @@ again:
+ 
+ 	if ((fmode & O_NOFOLLOW_ANY) && (fmode & O_NOFOLLOW)) {
+ 		error = EINVAL;
++		v23_stage_note(2, error);
+ 		goto out;
+ 	}
+ 
+@@ -606,6 +610,7 @@ continue_create_lookup:
+ 		/* Do a lookup, possibly going directly to filesystem for compound operation */
+ 		do {
+ 			if ((error = namei(ndp))) {
++				v23_stage_note(5, error);
+ 				goto out;
+ 			}
+ 			vp = ndp->ni_vp;
+@@ -613,8 +618,10 @@ continue_create_lookup:
+ 
+ 			/* Check for batched lookup-open */
+ 			batched = vnode_compound_open_available(dvp);
++			v23_stage_note(10, 0);
+ 			if (batched && ((vp == NULLVP) || (vnode_mount(dvp) == vnode_mount(vp)))) {
+ 				error = VNOP_COMPOUND_OPEN(dvp, &ndp->ni_vp, ndp, 0, fmode, NULL, NULL, ctx);
++				v23_stage_note(20, error);
+ 				vp = ndp->ni_vp;
+ 				if (error == 0) {
+ 					need_vnop_open = FALSE;
+@@ -653,6 +660,7 @@ continue_create_lookup:
+ 		panic("Haven't cleaned up adequately in vn_open_auth()");
+ 	}
+ 
++	v23_stage_note(25, 0);
+ 	/* Verify that the vnode returned from namei() has the expected fileid and fsid */
+ 	if (VATTR_IS_ACTIVE(vap, va_flags) && ISSET(vap->va_flags, VA_VAFILEID)) {
+ 		vnode_t tmp_vp;
+@@ -680,6 +688,7 @@ continue_create_lookup:
+ 	 * of a filesystem, which can't be "looked up" in the sense of VNOP_LOOKUP(),
+ 	 * and for shadow files, which do not live on the same filesystems as their "parents."
+ 	 */
++	v23_stage_note(30, 0);
+ 	if (need_vnop_open) {
+ 		if (batched && !vnode_isvroot(vp) && !vnode_isnamedstream(vp)) {
+ 			panic("Why am I trying to use VNOP_OPEN() on anything other than the root or a named stream?");
+@@ -688,6 +697,7 @@ continue_create_lookup:
+ 		if (!did_create) {
+ 			error = vn_authorize_open_existing(vp, &ndp->ni_cnd, fmode, ctx, NULL);
+ 			if (error) {
++				v23_stage_note(31, error);
+ 				goto bad;
+ 			}
+ 		}
+@@ -716,7 +726,9 @@ continue_create_lookup:
+ 			}
+ 		}
+ 
++		v23_stage_note(32, 0);
+ 		error = VNOP_OPEN(vp, fmode, ctx);
++		v23_stage_note(32, error);
+ 		if (error) {
+ 			/*
+ 			 * Some file systems fail in vnop_open call with absense of both
+@@ -749,6 +761,7 @@ continue_create_lookup:
+ 	 * Grab reference, etc.
+ 	 */
+ 	error = vn_open_auth_finish(vp, fmode, ctx);
++	v23_stage_note(40, error);
+ 	if (error) {
+ 		ref_failed = TRUE;
+ 		goto bad;
