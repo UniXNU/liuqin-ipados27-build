@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index f2b0e86..671031c 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -11049,6 +11049,88 @@ load_init_program(proc_t p)
+@@ -11049,6 +11049,144 @@ load_init_program(proc_t p)
  	}
  #endif
  #endif
@@ -28,6 +28,8 @@ index f2b0e86..671031c 100644
 +		extern int v23_kopen[5];
 +		extern int v23_good_idx;
 +		extern char v23_good_dir[96];
++		extern int v25_err[7], v25_type[7], v25_rd_err, v25_rd_resid, v25_rd_b0;
++		extern long long v25_size[7];
 +		int v15_err[7];
 +		mount_t v18_root_mp = rootvnode != NULLVP ? rootvnode->v_mount : NULL;
 +		mount_t v18_pb_mp = NULL;
@@ -80,6 +82,60 @@ index f2b0e86..671031c 100644
 +				v23_good_dir[v23_len] = '\0';
 +			}
 +			v23_good_idx = 0;
++		}
++		{
++			static const char *const v25_paths[] = {
++				"/System/Library/dyld/dyld_shared_cache_arm64e",
++				"/System/Library/dyld/dyld_shared_cache_arm64e.03",
++				"/System/Library/dyld/dyld_shared_cache_arm64e.11",
++				"/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e",
++				"/System/Library/Caches/com.apple.dyld",
++				"/private/preboot/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e",
++				"/private/preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
++			};
++			for (int v25_i = 0; v25_i < 7; v25_i++) {
++				vnode_t v25_vp = NULLVP;
++				int v25_e = vnode_lookup(v25_paths[v25_i], 0, &v25_vp, vfs_context_current());
++				v25_err[v25_i] = v25_e;
++				if (v25_e == 0 && v25_vp != NULLVP) {
++					v25_type[v25_i] = v25_vp->v_type;
++					struct vnode_attr v25_va;
++					VATTR_INIT(&v25_va);
++					VATTR_WANTED(&v25_va, va_size);
++					if (vnode_getattr(v25_vp, &v25_va, vfs_context_current()) == 0) {
++						v25_size[v25_i] = (long long)v25_va.va_size;
++					} else {
++						v25_size[v25_i] = -2;
++					}
++					if (v25_i == 0) {
++						char v25_buf[16];
++						int v25_resid = -1;
++						int v25_rde = vn_rdwr(UIO_READ, v25_vp, v25_buf, 16, 0, UIO_SYSSPACE, 0, kauth_cred_get(), &v25_resid, p);
++						v25_rd_err = v25_rde;
++						v25_rd_resid = v25_resid;
++						v25_rd_b0 = (v25_rde == 0 && v25_resid < 16) ? (unsigned char)v25_buf[0] : -1;
++					}
++					vnode_put(v25_vp);
++				}
++			}
++			int v25_pick = -1;
++			for (int v25_j = 0; v25_j < 7; v25_j++) {
++				if (v25_type[v25_j] == 1 && v25_size[v25_j] > 0) {
++					v25_pick = v25_j;
++					break;
++				}
++			}
++			if (v25_pick > 0) {
++				size_t v25_len = strlen(v25_paths[v25_pick]);
++				while (v25_len > 0 && v25_paths[v25_pick][v25_len - 1] != '/') {
++					v25_len--;
++				}
++				if (v25_len > 0 && v25_len < 96) {
++					memcpy(v23_good_dir, v25_paths[v25_pick], v25_len);
++					v23_good_dir[v25_len] = '\0';
++					v23_good_idx = v25_pick;
++				}
++			}
 +		}
 +		printf("V21 done\n");
 +		snprintf(v18_lookup_str, sizeof(v18_lookup_str), "L:%d,%d,%d,%d,%d,%d,%d M:%d%d",
@@ -154,7 +210,7 @@ index 7ade2c6..83749f3 100644
  			printf("check_signature[pid: %d]: error = %d\n", proc_getpid(current_proc()), error);
  		}
  
-@@ -5900,6 +5911,120 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
+@@ -5900,6 +5911,141 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
  static void cs_text_fixup_hash(struct vnode *vp, memory_object_offset_t offset, const void *data,
      size_t length, const struct cs_hash *md, union cs_hash_union *ctx);
  
@@ -199,6 +255,13 @@ index 7ade2c6..83749f3 100644
 +char v24_dvp_fs[24];
 +char v24_bypass_fs[24];
 +char v24_bypass_dvpfs[24];
++long long v24_bypass_size = -1;
++int v25_err[7] = { -999, -999, -999, -999, -999, -999, -999 };
++int v25_type[7] = { -1, -1, -1, -1, -1, -1, -1 };
++long long v25_size[7] = { -1, -1, -1, -1, -1, -1, -1 };
++int v25_rd_err = -999;
++int v25_rd_resid = -999;
++int v25_rd_b0 = -1;
 +
 +void v19_record_blob_fail(struct vnode *vp, int err, int stage);
 +void
@@ -249,10 +312,15 @@ index 7ade2c6..83749f3 100644
 +		extern int v24_batched, v24_bypass_cnt, v24_bypass_pid1;
 +		extern int v24_bypass_fmode, v24_bypass_tag, v24_bypass_vtype;
 +		extern char v24_bypass_fs[24], v24_bypass_dvpfs[24];
++		extern long long v24_bypass_size;
++		extern int v22_pread_fd;
++		extern long long v22_pread_off, v22_pread_req;
++		extern int v25_err[7], v25_type[7], v25_rd_err, v25_rd_resid, v25_rd_b0;
++		extern long long v25_size[7];
 +		size_t v20_n = strlen(buf);
 +		if (v20_n < len) {
 +			snprintf(buf + v20_n, len - v20_n,
-+			    " %s FA:%u/%u/%u/%u/%d/%u/%u:%d O:%d/%d/%d/%d P:%d/%d/%lld W:%u/%d:%s Q:%d/%d/%x/%d:%s D:%d/%d K:%d/%d/%d/%d/%d V:%d/%d/%d G:%d X:%d/%d/%x/%d/%d/%d:%s/%s",
++			    " %s FA:%u/%u/%u/%u/%d/%u/%u:%d O:%d/%d/%d/%d P:%d/%d/%lld W:%u/%d:%s Q:%d/%d/%x/%d:%s D:%d/%d K:%d/%d/%d/%d/%d V:%d/%d/%d G:%d X:%d/%d/%x/%d/%d/%d:%s/%s:%lld Z:%d/%d/%lld,%d/%d/%lld,%d/%d/%lld,%d/%d/%lld,%d/%d/%lld,%d/%d/%lld,%d/%d/%lld Y:%d/%d/%x R:%d/%lld/%lld",
 +			    v18_lookup_str,
 +			    v20_fa_calls, v20_fa_pid1_calls, v20_fa_blob_hits,
 +			    v20_fa_last_stage, v20_fa_last_err, v20_fa_last_cmd,
@@ -267,7 +335,16 @@ index 7ade2c6..83749f3 100644
 +			    v23_good_idx,
 +			    v24_bypass_cnt, v24_bypass_pid1, v24_bypass_fmode,
 +			    v24_bypass_tag, v24_bypass_vtype, v24_batched,
-+			    v24_bypass_fs, v24_bypass_dvpfs);
++			    v24_bypass_fs, v24_bypass_dvpfs, v24_bypass_size,
++			    v25_err[0], v25_type[0], v25_size[0],
++			    v25_err[1], v25_type[1], v25_size[1],
++			    v25_err[2], v25_type[2], v25_size[2],
++			    v25_err[3], v25_type[3], v25_size[3],
++			    v25_err[4], v25_type[4], v25_size[4],
++			    v25_err[5], v25_type[5], v25_size[5],
++			    v25_err[6], v25_type[6], v25_size[6]
++			    v25_rd_err, v25_rd_resid, v25_rd_b0,
++			    v22_pread_fd, v22_pread_off, v22_pread_req);
 +		}
 +	}
 +}
@@ -275,7 +352,7 @@ index 7ade2c6..83749f3 100644
  unsigned long cs_validate_page_no_hash = 0;
  unsigned long cs_validate_page_bad_hash = 0;
  #if defined(XNU_NATIVE_CS_HASH_CACHE) && XNU_NATIVE_CS_HASH_CACHE
-@@ -6235,6 +6360,10 @@ cs_native4k_prepare_measured(vnode_t vp, struct cs_blob *blob, bool image_activa
+@@ -6235,6 +6381,10 @@ cs_native4k_prepare_measured(vnode_t vp, struct cs_blob *blob, bool image_activa
  	const uint64_t ticks = mach_absolute_time() - start;
  
  	if (error != 0 || (blob->csb_native4k_hashes == NULL && blob->csb_native4k_lazy == NULL)) {
@@ -286,7 +363,7 @@ index 7ade2c6..83749f3 100644
  		os_atomic_inc(&cs_native4k_refused_blobs, relaxed);
  		return error;
  	}
-@@ -6627,6 +6756,13 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
+@@ -6627,6 +6777,13 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
  			cs_text_fixup_hash(vp, position, buffer, length, md, &ctx);
  			md->cs_final(digest, &ctx);
  			matches = bcmp(expected, digest, md->cs_size) == 0;
@@ -300,7 +377,7 @@ index 7ade2c6..83749f3 100644
  			if (matches) {
  				bzero(derived, sizeof(derived));
  				for (size_t sub = 0; sub < length; sub += PAGE_SIZE) {
-@@ -6651,6 +6787,11 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
+@@ -6651,6 +6808,11 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
  		}
  	}
  	if (kr != KERN_SUCCESS) {
@@ -315,7 +392,7 @@ index 7ade2c6..83749f3 100644
 diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
 --- a/bsd/kern/sys_generic.c
 +++ b/bsd/kern/sys_generic.c
-@@ -158,6 +158,19 @@
+@@ -158,6 +158,22 @@
  /* for entitlement check */
  #include <IOKit/IOBSD.h>
  
@@ -328,6 +405,9 @@ diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
 +int      v22_pread_n = 0;
 +int      v22_pread_err = 0;
 +long long v22_pread_bytes = -1;
++int      v22_pread_fd = -1;
++long long v22_pread_off = -1;
++long long v22_pread_req = -1;
 +extern int v22_o_cache;
 +extern int v22_o_crypt;
 +static uint32_t v22_wlock = 0;
@@ -335,7 +415,7 @@ diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
  /* XXX should be in a header file somewhere */
  extern kern_return_t IOBSDGetPlatformUUID(__darwin_uuid_t uuid, mach_timespec_t timeoutp);
  
-@@ -396,11 +409,20 @@
+@@ -396,11 +412,23 @@
  int
  pread_nocancel(struct proc *p, struct pread_nocancel_args *uap, user_ssize_t *retval)
  {
@@ -352,12 +432,15 @@ diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
 +		v22_pread_n = 1;
 +		v22_pread_err = v22_err;
 +		v22_pread_bytes = (v22_err == 0) ? (long long)*retval : -1;
++		v22_pread_fd = uap->fd;
++		v22_pread_off = (long long)uap->offset;
++		v22_pread_req = (long long)uap->nbyte;
 +	}
 +	return v22_err;
  }
  
  /*
-@@ -673,6 +695,64 @@
+@@ -673,6 +701,64 @@
  	return error;
  }
  
@@ -422,7 +505,7 @@ diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
  int
  write_internal(struct proc *p, int fd, user_addr_t buf, user_size_t nbyte,
      off_t offset, int flags, guardid_t *puguard, user_ssize_t *retval)
-@@ -684,6 +764,10 @@
+@@ -684,6 +770,10 @@
  	if (nbyte > INT_MAX) {
  		*retval = 0;
  		return EINVAL;
@@ -433,7 +516,7 @@ diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
  	}
  
  	uio = uio_createwithbuffer(1, offset, spacetype, UIO_WRITE,
-@@ -782,6 +866,13 @@
+@@ -782,6 +872,13 @@
  
  	if (error) {
  		goto out;
@@ -840,10 +923,10 @@ diff --git a/bsd/vm/vm_unix.c b/bsd/vm/vm_unix.c
  	/*
  	 * Darwin 26 caches fill almost all of this kernel's arm64 shared region and still name a 512 MiB maxSlide;
 diff --git a/bsd/vfs/vfs_vnops.c b/bsd/vfs/vfs_vnops.c
-index 8ab165e..ab8c5bc 100644
+index 8ab165e..9bd5239 100644
 --- a/bsd/vfs/vfs_vnops.c
 +++ b/bsd/vfs/vfs_vnops.c
-@@ -406,6 +406,10 @@ vn_open_auth(struct nameidata *ndp, int *fmodep, struct vnode_attr *vap, vnode_t
+@@ -406,6 +406,11 @@ vn_open_auth(struct nameidata *ndp, int *fmodep, struct vnode_attr *vap, vnode_t
  	boolean_t batched;
  	boolean_t ref_failed;
  	int nretries = 0, max_retries = 10;
@@ -851,10 +934,11 @@ index 8ab165e..ab8c5bc 100644
 +	extern int v23_cur, v24_batched, v24_bypass_cnt, v24_bypass_pid1;
 +	extern int v24_bypass_fmode, v24_bypass_tag, v24_bypass_vtype;
 +	extern char v24_dvp_fs[24], v24_bypass_fs[24], v24_bypass_dvpfs[24];
++	extern long long v24_bypass_size;
  
  again:
  	vp = NULL;
-@@ -416,11 +420,13 @@ again:
+@@ -416,11 +421,13 @@ again:
  	ref_failed = FALSE;
  	fmode = *fmodep;
  	origcnflags = ndp->ni_cnd.cn_flags;
@@ -868,7 +952,7 @@ index 8ab165e..ab8c5bc 100644
  			goto out;
  		}
  		// If raw encrypted mode is requested, handle that here
-@@ -431,6 +437,7 @@ again:
+@@ -431,6 +438,7 @@ again:
  
  	if ((fmode & O_NOFOLLOW_ANY) && (fmode & O_NOFOLLOW)) {
  		error = EINVAL;
@@ -876,7 +960,7 @@ index 8ab165e..ab8c5bc 100644
  		goto out;
  	}
  
-@@ -606,6 +613,7 @@ continue_create_lookup:
+@@ -606,6 +614,7 @@ continue_create_lookup:
  		/* Do a lookup, possibly going directly to filesystem for compound operation */
  		do {
  			if ((error = namei(ndp))) {
@@ -884,7 +968,7 @@ index 8ab165e..ab8c5bc 100644
  				goto out;
  			}
  			vp = ndp->ni_vp;
-@@ -613,8 +621,16 @@ continue_create_lookup:
+@@ -613,8 +622,16 @@ continue_create_lookup:
  
  			/* Check for batched lookup-open */
  			batched = vnode_compound_open_available(dvp);
@@ -901,7 +985,7 @@ index 8ab165e..ab8c5bc 100644
  				vp = ndp->ni_vp;
  				if (error == 0) {
  					need_vnop_open = FALSE;
-@@ -653,6 +669,7 @@ continue_create_lookup:
+@@ -653,6 +670,7 @@ continue_create_lookup:
  		panic("Haven't cleaned up adequately in vn_open_auth()");
  	}
  
@@ -909,7 +993,7 @@ index 8ab165e..ab8c5bc 100644
  	/* Verify that the vnode returned from namei() has the expected fileid and fsid */
  	if (VATTR_IS_ACTIVE(vap, va_flags) && ISSET(vap->va_flags, VA_VAFILEID)) {
  		vnode_t tmp_vp;
-@@ -680,6 +697,7 @@ continue_create_lookup:
+@@ -680,6 +698,7 @@ continue_create_lookup:
  	 * of a filesystem, which can't be "looked up" in the sense of VNOP_LOOKUP(),
  	 * and for shadow files, which do not live on the same filesystems as their "parents."
  	 */
@@ -917,7 +1001,7 @@ index 8ab165e..ab8c5bc 100644
  	if (need_vnop_open) {
  		if (batched && !vnode_isvroot(vp) && !vnode_isnamedstream(vp)) {
  			panic("Why am I trying to use VNOP_OPEN() on anything other than the root or a named stream?");
-@@ -688,6 +706,7 @@ continue_create_lookup:
+@@ -688,6 +707,7 @@ continue_create_lookup:
  		if (!did_create) {
  			error = vn_authorize_open_existing(vp, &ndp->ni_cnd, fmode, ctx, NULL);
  			if (error) {
@@ -925,7 +1009,7 @@ index 8ab165e..ab8c5bc 100644
  				goto bad;
  			}
  		}
-@@ -716,7 +735,9 @@ continue_create_lookup:
+@@ -716,7 +736,9 @@ continue_create_lookup:
  			}
  		}
  
@@ -935,7 +1019,7 @@ index 8ab165e..ab8c5bc 100644
  		if (error) {
  			/*
  			 * Some file systems fail in vnop_open call with absense of both
-@@ -726,6 +747,28 @@ continue_create_lookup:
+@@ -726,6 +748,38 @@ continue_create_lookup:
  			if ((fmode & (FREAD | FWRITE | FEXEC)) == FEXEC) {
  				error = VNOP_OPEN(vp, fmode | FREAD, ctx);
  			}
@@ -956,6 +1040,16 @@ index 8ab165e..ab8c5bc 100644
 +							strlcpy(v24_bypass_fs, vfs_statfs(vnode_mount(vp))->f_fstypename, sizeof(v24_bypass_fs));
 +						}
 +						strlcpy(v24_bypass_dvpfs, v24_dvp_fs, sizeof(v24_bypass_dvpfs));
++						{
++							struct vnode_attr bva;
++							VATTR_INIT(&bva);
++							VATTR_WANTED(&bva, va_size);
++							if (vnode_getattr(vp, &bva, ctx) == 0) {
++								v24_bypass_size = (long long)bva.va_size;
++							} else {
++								v24_bypass_size = -2;
++							}
++						}
 +					}
 +				}
 +				v24_bypass_cnt++;
@@ -964,7 +1058,7 @@ index 8ab165e..ab8c5bc 100644
  			if (error) {
  				goto bad;
  			}
-@@ -749,6 +792,7 @@ continue_create_lookup:
+@@ -749,6 +803,7 @@ continue_create_lookup:
  	 * Grab reference, etc.
  	 */
  	error = vn_open_auth_finish(vp, fmode, ctx);
