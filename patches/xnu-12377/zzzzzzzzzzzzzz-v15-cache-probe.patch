@@ -187,10 +187,10 @@ index f2b0e86..671031c 100644
 +						memcpy(&v27_rd_u32[v27_i], v27_buf, sizeof(unsigned int));
 +					}
 +					v27_xsz = 0;
-+					v27_de_err[v27_i] = vn_getxattr(v27_vp, "com.apple.decmpfs", NULL, &v27_xsz, 0x0008, vfs_context_current());
++					v27_de_err[v27_i] = vn_getxattr(v27_vp, "com.apple.decmpfs", NULL, &v27_xsz, 0x0028, vfs_context_current());
 +					v27_de_sz[v27_i] = (long long)v27_xsz;
 +					v27_xsz = 0;
-+					v27_rf_err[v27_i] = vn_getxattr(v27_vp, "com.apple.ResourceFork", NULL, &v27_xsz, 0x0008, vfs_context_current());
++					v27_rf_err[v27_i] = vn_getxattr(v27_vp, "com.apple.ResourceFork", NULL, &v27_xsz, 0x0028, vfs_context_current());
 +					v27_rf_sz[v27_i] = (long long)v27_xsz;
 +					vnode_put(v27_vp);
 +				}
@@ -233,10 +233,10 @@ index f2b0e86..671031c 100644
 +						memcpy(&v27b_u32, v27b_buf, sizeof(unsigned int));
 +					}
 +					v27b_xsz = 0;
-+					v27b_de_err = vn_getxattr(v27b_vp, "com.apple.decmpfs", NULL, &v27b_xsz, 0x0008, vfs_context_current());
++					v27b_de_err = vn_getxattr(v27b_vp, "com.apple.decmpfs", NULL, &v27b_xsz, 0x0028, vfs_context_current());
 +					v27b_de_sz = (long long)v27b_xsz;
 +					v27b_xsz = 0;
-+					v27b_rf_err = vn_getxattr(v27b_vp, "com.apple.ResourceFork", NULL, &v27b_xsz, 0x0008, vfs_context_current());
++					v27b_rf_err = vn_getxattr(v27b_vp, "com.apple.ResourceFork", NULL, &v27b_xsz, 0x0028, vfs_context_current());
 +					v27b_rf_sz = (long long)v27b_xsz;
 +					vnode_put(v27b_vp);
 +				}
