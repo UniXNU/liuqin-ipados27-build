@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index f2b0e86..671031c 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -11049,6 +11049,191 @@ load_init_program(proc_t p)
+@@ -11049,6 +11049,250 @@ load_init_program(proc_t p)
  	}
  #endif
  #endif
@@ -30,10 +30,14 @@ index f2b0e86..671031c 100644
 +		extern char v23_good_dir[96];
 +		extern int v25_err[7], v25_type[7], v25_rd_err, v25_rd_resid, v25_rd_b0;
 +		extern long long v25_size[7];
-+		extern int v27_err[6], v27_type[6], v27_flags[6], v27_vflag[6], v27_mroot[6];
-+		extern int v27_rd_err[6], v27_rd_resid[6];
-+		extern long long v27_size[6], v27_alloc[6];
-+		extern unsigned int v27_rd_u32[6];
++		extern int v27_err[7], v27_type[7], v27_flags[7], v27_vflag[7], v27_mroot[7];
++		extern int v27_rd_err[7], v27_rd_resid[7], v27_de_err[7], v27_rf_err[7];
++		extern long long v27_size[7], v27_alloc[7], v27_de_sz[7], v27_rf_sz[7];
++		extern unsigned int v27_rd_u32[7];
++		extern int v27b_err, v27b_type, v27b_flags, v27b_vflag, v27b_mroot;
++		extern int v27b_rd_err, v27b_rd_resid, v27b_de_err, v27b_rf_err;
++		extern long long v27b_size, v27b_alloc, v27b_de_sz, v27b_rf_sz;
++		extern unsigned int v27b_u32;
 +		int v15_err[7];
 +		mount_t v18_root_mp = rootvnode != NULLVP ? rootvnode->v_mount : NULL;
 +		mount_t v18_pb_mp = NULL;
@@ -142,19 +146,21 @@ index f2b0e86..671031c 100644
 +			}
 +		}
 +		{
-+			static const char *const v27_paths[6] = {
++			static const char *const v27_paths[7] = {
 +				"/sbin/launchd",
 +				"/usr/lib/dyld",
 +				"/System/Library/dyld/dyld_shared_cache_arm64e",
 +				"/System/Library/dyld/dyld_shared_cache_arm64e.03",
 +				"/System/Library/dyld/dyld_shared_cache_arm64e.11",
 +				"/System/Library/CoreServices/SystemVersion.plist",
++				"/private/preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
 +			};
-+			for (int v27_i = 0; v27_i < 6; v27_i++) {
++			for (int v27_i = 0; v27_i < 7; v27_i++) {
 +				vnode_t v27_vp = NULLVP;
 +				int v27_e = vnode_lookup(v27_paths[v27_i], 0, &v27_vp, vfs_context_current());
 +				v27_err[v27_i] = v27_e;
 +				if (v27_e == 0 && v27_vp != NULLVP) {
++					size_t v27_xsz = 0;
 +					v27_type[v27_i] = v27_vp->v_type;
 +					v27_vflag[v27_i] = (int)v27_vp->v_flag;
 +					v27_mroot[v27_i] = (v27_vp->v_mount == rootvnode->v_mount) ? 1 : 0;
@@ -180,8 +186,61 @@ index f2b0e86..671031c 100644
 +					if (v27_rde == 0 && v27_resid <= 12) {
 +						memcpy(&v27_rd_u32[v27_i], v27_buf, sizeof(unsigned int));
 +					}
++					v27_xsz = 0;
++					v27_de_err[v27_i] = vn_getxattr(v27_vp, "com.apple.decmpfs", NULL, &v27_xsz, 0x0008, vfs_context_current());
++					v27_de_sz[v27_i] = (long long)v27_xsz;
++					v27_xsz = 0;
++					v27_rf_err[v27_i] = vn_getxattr(v27_vp, "com.apple.ResourceFork", NULL, &v27_xsz, 0x0008, vfs_context_current());
++					v27_rf_sz[v27_i] = (long long)v27_xsz;
 +					vnode_put(v27_vp);
 +				}
++			}
++		}
++		{
++			vnode_t v27b_root = (vnode_t)native_owner_cache_original_root;
++			if (v27b_root != NULLVP && vnode_getwithref(v27b_root) == 0) {
++				struct nameidata v27b_nd;
++				NDINIT(&v27b_nd, LOOKUP, OP_LOOKUP, USEDVP, UIO_SYSSPACE,
++				    CAST_USER_ADDR_T("System/Library/dyld/dyld_shared_cache_arm64e"), vfs_context_current());
++				v27b_nd.ni_dvp = v27b_root;
++				int v27b_lk = namei(&v27b_nd);
++				v27b_err = v27b_lk;
++				vnode_t v27b_vp = NULLVP;
++				if (v27b_lk == 0) {
++					v27b_vp = v27b_nd.ni_vp;
++				}
++				nameidone(&v27b_nd);
++				if (v27b_vp != NULLVP) {
++					size_t v27b_xsz = 0;
++					v27b_type = v27b_vp->v_type;
++					v27b_vflag = (int)v27b_vp->v_flag;
++					v27b_mroot = (v27b_vp->v_mount == rootvnode->v_mount) ? 1 : 0;
++					struct vnode_attr v27b_va;
++					VATTR_INIT(&v27b_va);
++					VATTR_WANTED(&v27b_va, va_data_size);
++					VATTR_WANTED(&v27b_va, va_data_alloc);
++					VATTR_WANTED(&v27b_va, va_flags);
++					if (vnode_getattr(v27b_vp, &v27b_va, vfs_context_current()) == 0) {
++						v27b_size = (long long)v27b_va.va_data_size;
++						v27b_alloc = (long long)v27b_va.va_data_alloc;
++						v27b_flags = (int)v27b_va.va_flags;
++					}
++					char v27b_buf[16];
++					int v27b_resid = -1;
++					v27b_rd_err = vn_rdwr(UIO_READ, v27b_vp, v27b_buf, 16, 0, UIO_SYSSPACE, 0, kauth_cred_get(), &v27b_resid, p);
++					v27b_rd_resid = v27b_resid;
++					if (v27b_rd_err == 0 && v27b_resid <= 12) {
++						memcpy(&v27b_u32, v27b_buf, sizeof(unsigned int));
++					}
++					v27b_xsz = 0;
++					v27b_de_err = vn_getxattr(v27b_vp, "com.apple.decmpfs", NULL, &v27b_xsz, 0x0008, vfs_context_current());
++					v27b_de_sz = (long long)v27b_xsz;
++					v27b_xsz = 0;
++					v27b_rf_err = vn_getxattr(v27b_vp, "com.apple.ResourceFork", NULL, &v27b_xsz, 0x0008, vfs_context_current());
++					v27b_rf_sz = (long long)v27b_xsz;
++					vnode_put(v27b_vp);
++				}
++				vnode_put(v27b_root);
 +			}
 +		}
 +		printf("V21 done\n");
@@ -202,14 +261,14 @@ index b5633e4..f742e6c 100644
  	proc_crash_coredump(p);
  
  	sync(p, (void *)NULL, (int *)NULL);
-+	char v18_panic_buf[2048];
++	char v18_panic_buf[2560];
 +	if (p == initproc) {
 +		extern char v18_lookup_str[96];
 +		extern int v18_ml_wa_hits;
 +		extern int v18_ml_fail_cnt;
 +		extern char v18_ml_first[64];
 +		extern void v18_cs_summary(char *buf, size_t len);
-+		char v18_cs_buf[1536];
++		char v18_cs_buf[2048];
 +		v18_cs_summary(v18_cs_buf, sizeof(v18_cs_buf));
 +		snprintf(v18_panic_buf, sizeof(v18_panic_buf), "[%s WA:%d/%d%s%s] %s",
 +		    v18_cs_buf,
@@ -257,7 +316,7 @@ index 7ade2c6..83749f3 100644
  			printf("check_signature[pid: %d]: error = %d\n", proc_getpid(current_proc()), error);
  		}
  
-@@ -5900,6 +5911,161 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
+@@ -5900,6 +5911,175 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
  static void cs_text_fixup_hash(struct vnode *vp, memory_object_offset_t offset, const void *data,
      size_t length, const struct cs_hash *md, union cs_hash_union *ctx);
  
@@ -309,16 +368,24 @@ index 7ade2c6..83749f3 100644
 +int v25_rd_err = -999;
 +int v25_rd_resid = -999;
 +int v25_rd_b0 = -1;
-+int v27_err[6] = { -999, -999, -999, -999, -999, -999 };
-+int v27_type[6] = { -1, -1, -1, -1, -1, -1 };
-+int v27_flags[6] = { -1, -1, -1, -1, -1, -1 };
-+int v27_vflag[6] = { -1, -1, -1, -1, -1, -1 };
-+int v27_mroot[6] = { -1, -1, -1, -1, -1, -1 };
-+int v27_rd_err[6] = { -999, -999, -999, -999, -999, -999 };
-+int v27_rd_resid[6] = { -999, -999, -999, -999, -999, -999 };
-+long long v27_size[6] = { -1, -1, -1, -1, -1, -1 };
-+long long v27_alloc[6] = { -1, -1, -1, -1, -1, -1 };
-+unsigned int v27_rd_u32[6];
++int v27_err[7] = { -999, -999, -999, -999, -999, -999, -999 };
++int v27_type[7] = { -1, -1, -1, -1, -1, -1, -1 };
++int v27_flags[7] = { -1, -1, -1, -1, -1, -1, -1 };
++int v27_vflag[7] = { -1, -1, -1, -1, -1, -1, -1 };
++int v27_mroot[7] = { -1, -1, -1, -1, -1, -1, -1 };
++int v27_rd_err[7] = { -999, -999, -999, -999, -999, -999, -999 };
++int v27_rd_resid[7] = { -999, -999, -999, -999, -999, -999, -999 };
++int v27_de_err[7] = { -999, -999, -999, -999, -999, -999, -999 };
++int v27_rf_err[7] = { -999, -999, -999, -999, -999, -999, -999 };
++long long v27_size[7] = { -1, -1, -1, -1, -1, -1, -1 };
++long long v27_alloc[7] = { -1, -1, -1, -1, -1, -1, -1 };
++long long v27_de_sz[7] = { -1, -1, -1, -1, -1, -1, -1 };
++long long v27_rf_sz[7] = { -1, -1, -1, -1, -1, -1, -1 };
++unsigned int v27_rd_u32[7];
++int v27b_err = -999, v27b_type = -1, v27b_flags = -1, v27b_vflag = -1, v27b_mroot = -1;
++int v27b_rd_err = -999, v27b_rd_resid = -999, v27b_de_err = -999, v27b_rf_err = -999;
++long long v27b_size = -1, v27b_alloc = -1, v27b_de_sz = -1, v27b_rf_sz = -1;
++unsigned int v27b_u32 = 0;
 +
 +void v19_record_blob_fail(struct vnode *vp, int err, int stage);
 +void
@@ -374,14 +441,18 @@ index 7ade2c6..83749f3 100644
 +		extern long long v22_pread_off, v22_pread_req;
 +		extern int v25_err[7], v25_type[7], v25_rd_err, v25_rd_resid, v25_rd_b0;
 +		extern long long v25_size[7];
-+		extern int v27_err[6], v27_type[6], v27_flags[6], v27_vflag[6], v27_mroot[6];
-+		extern int v27_rd_err[6], v27_rd_resid[6];
-+		extern long long v27_size[6], v27_alloc[6];
-+		extern unsigned int v27_rd_u32[6];
++		extern int v27_err[7], v27_type[7], v27_flags[7], v27_vflag[7], v27_mroot[7];
++		extern int v27_rd_err[7], v27_rd_resid[7], v27_de_err[7], v27_rf_err[7];
++		extern long long v27_size[7], v27_alloc[7], v27_de_sz[7], v27_rf_sz[7];
++		extern unsigned int v27_rd_u32[7];
++		extern int v27b_err, v27b_type, v27b_flags, v27b_vflag, v27b_mroot;
++		extern int v27b_rd_err, v27b_rd_resid, v27b_de_err, v27b_rf_err;
++		extern long long v27b_size, v27b_alloc, v27b_de_sz, v27b_rf_sz;
++		extern unsigned int v27b_u32;
 +		size_t v20_n = strlen(buf);
 +		if (v20_n < len) {
 +			snprintf(buf + v20_n, len - v20_n,
-+			    " %s FA:%u/%u/%u/%u/%d/%u/%u:%d O:%d/%d/%d/%d P:%d/%d/%lld W:%u/%d:%s Q:%d/%d/%x/%d:%s D:%d/%d K:%d/%d/%d/%d/%d V:%d/%d/%d G:%d X:%d/%d/%x/%d/%d/%d:%s/%s:%lld Z:%d/%d/%lld,%d/%d/%lld,%d/%d/%lld,%d/%d/%lld,%d/%d/%lld,%d/%d/%lld,%d/%d/%lld Y:%d/%d/%x R:%d/%lld/%lld N:%d/%d/%lld/%lld/%x/%x/%d:%d/%d/%x,%d/%d/%lld/%lld/%x/%x/%d:%d/%d/%x,%d/%d/%lld/%lld/%x/%x/%d:%d/%d/%x,%d/%d/%lld/%lld/%x/%x/%d:%d/%d/%x,%d/%d/%lld/%lld/%x/%x/%d:%d/%d/%x,%d/%d/%lld/%lld/%x/%x/%d:%d/%d/%x",
++			    " %s FA:%u/%u/%u/%u/%d/%u/%u:%d O:%d/%d/%d/%d P:%d/%d/%lld W:%u/%d:%s Q:%d/%d/%x/%d:%s D:%d/%d K:%d/%d/%d/%d/%d V:%d/%d/%d G:%d X:%d/%d/%x/%d/%d/%d:%s/%s:%lld Z:%d/%d/%lld,%d/%d/%lld,%d/%d/%lld,%d/%d/%lld,%d/%d/%lld,%d/%d/%lld,%d/%d/%lld Y:%d/%d/%x R:%d/%lld/%lld N:%d/%d/%lld/%lld/%x/%x/%d:%d/%d/%x/%d/%lld/%d/%lld,%d/%d/%lld/%lld/%x/%x/%d:%d/%d/%x/%d/%lld/%d/%lld,%d/%d/%lld/%lld/%x/%x/%d:%d/%d/%x/%d/%lld/%d/%lld,%d/%d/%lld/%lld/%x/%x/%d:%d/%d/%x/%d/%lld/%d/%lld,%d/%d/%lld/%lld/%x/%x/%d:%d/%d/%x/%d/%lld/%d/%lld,%d/%d/%lld/%lld/%x/%x/%d:%d/%d/%x/%d/%lld/%d/%lld,%d/%d/%lld/%lld/%x/%x/%d:%d/%d/%x/%d/%lld/%d/%lld B:%d/%d/%lld/%lld/%x/%x/%d:%d/%d/%x/%d/%lld/%d/%lld",
 +			    v18_lookup_str,
 +			    v20_fa_calls, v20_fa_pid1_calls, v20_fa_blob_hits,
 +			    v20_fa_last_stage, v20_fa_last_err, v20_fa_last_cmd,
@@ -406,12 +477,14 @@ index 7ade2c6..83749f3 100644
 +			    v25_err[6], v25_type[6], v25_size[6],
 +			    v25_rd_err, v25_rd_resid, v25_rd_b0,
 +			    v22_pread_fd, v22_pread_off, v22_pread_req,
-+			    v27_err[0], v27_type[0], v27_size[0], v27_alloc[0], v27_flags[0], v27_vflag[0], v27_mroot[0], v27_rd_err[0], v27_rd_resid[0], v27_rd_u32[0],
-+			    v27_err[1], v27_type[1], v27_size[1], v27_alloc[1], v27_flags[1], v27_vflag[1], v27_mroot[1], v27_rd_err[1], v27_rd_resid[1], v27_rd_u32[1],
-+			    v27_err[2], v27_type[2], v27_size[2], v27_alloc[2], v27_flags[2], v27_vflag[2], v27_mroot[2], v27_rd_err[2], v27_rd_resid[2], v27_rd_u32[2],
-+			    v27_err[3], v27_type[3], v27_size[3], v27_alloc[3], v27_flags[3], v27_vflag[3], v27_mroot[3], v27_rd_err[3], v27_rd_resid[3], v27_rd_u32[3],
-+			    v27_err[4], v27_type[4], v27_size[4], v27_alloc[4], v27_flags[4], v27_vflag[4], v27_mroot[4], v27_rd_err[4], v27_rd_resid[4], v27_rd_u32[4],
-+			    v27_err[5], v27_type[5], v27_size[5], v27_alloc[5], v27_flags[5], v27_vflag[5], v27_mroot[5], v27_rd_err[5], v27_rd_resid[5], v27_rd_u32[5]);
++			    v27_err[0], v27_type[0], v27_size[0], v27_alloc[0], v27_flags[0], v27_vflag[0], v27_mroot[0], v27_rd_err[0], v27_rd_resid[0], v27_rd_u32[0], v27_de_err[0], v27_de_sz[0], v27_rf_err[0], v27_rf_sz[0],
++			    v27_err[1], v27_type[1], v27_size[1], v27_alloc[1], v27_flags[1], v27_vflag[1], v27_mroot[1], v27_rd_err[1], v27_rd_resid[1], v27_rd_u32[1], v27_de_err[1], v27_de_sz[1], v27_rf_err[1], v27_rf_sz[1],
++			    v27_err[2], v27_type[2], v27_size[2], v27_alloc[2], v27_flags[2], v27_vflag[2], v27_mroot[2], v27_rd_err[2], v27_rd_resid[2], v27_rd_u32[2], v27_de_err[2], v27_de_sz[2], v27_rf_err[2], v27_rf_sz[2],
++			    v27_err[3], v27_type[3], v27_size[3], v27_alloc[3], v27_flags[3], v27_vflag[3], v27_mroot[3], v27_rd_err[3], v27_rd_resid[3], v27_rd_u32[3], v27_de_err[3], v27_de_sz[3], v27_rf_err[3], v27_rf_sz[3],
++			    v27_err[4], v27_type[4], v27_size[4], v27_alloc[4], v27_flags[4], v27_vflag[4], v27_mroot[4], v27_rd_err[4], v27_rd_resid[4], v27_rd_u32[4], v27_de_err[4], v27_de_sz[4], v27_rf_err[4], v27_rf_sz[4],
++			    v27_err[5], v27_type[5], v27_size[5], v27_alloc[5], v27_flags[5], v27_vflag[5], v27_mroot[5], v27_rd_err[5], v27_rd_resid[5], v27_rd_u32[5], v27_de_err[5], v27_de_sz[5], v27_rf_err[5], v27_rf_sz[5],
++			    v27_err[6], v27_type[6], v27_size[6], v27_alloc[6], v27_flags[6], v27_vflag[6], v27_mroot[6], v27_rd_err[6], v27_rd_resid[6], v27_rd_u32[6], v27_de_err[6], v27_de_sz[6], v27_rf_err[6], v27_rf_sz[6],
++			    v27b_err, v27b_type, v27b_size, v27b_alloc, v27b_flags, v27b_vflag, v27b_mroot, v27b_rd_err, v27b_rd_resid, v27b_u32, v27b_de_err, v27b_de_sz, v27b_rf_err, v27b_rf_sz);
 +		}
 +	}
 +}
@@ -419,7 +492,7 @@ index 7ade2c6..83749f3 100644
  unsigned long cs_validate_page_no_hash = 0;
  unsigned long cs_validate_page_bad_hash = 0;
  #if defined(XNU_NATIVE_CS_HASH_CACHE) && XNU_NATIVE_CS_HASH_CACHE
-@@ -6235,6 +6401,10 @@ cs_native4k_prepare_measured(vnode_t vp, struct cs_blob *blob, bool image_activa
+@@ -6235,6 +6415,10 @@ cs_native4k_prepare_measured(vnode_t vp, struct cs_blob *blob, bool image_activa
  	const uint64_t ticks = mach_absolute_time() - start;
  
  	if (error != 0 || (blob->csb_native4k_hashes == NULL && blob->csb_native4k_lazy == NULL)) {
@@ -430,7 +503,7 @@ index 7ade2c6..83749f3 100644
  		os_atomic_inc(&cs_native4k_refused_blobs, relaxed);
  		return error;
  	}
-@@ -6627,6 +6797,13 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
+@@ -6627,6 +6811,13 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
  			cs_text_fixup_hash(vp, position, buffer, length, md, &ctx);
  			md->cs_final(digest, &ctx);
  			matches = bcmp(expected, digest, md->cs_size) == 0;
@@ -444,7 +517,7 @@ index 7ade2c6..83749f3 100644
  			if (matches) {
  				bzero(derived, sizeof(derived));
  				for (size_t sub = 0; sub < length; sub += PAGE_SIZE) {
-@@ -6651,6 +6828,11 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
+@@ -6651,6 +6842,11 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
  		}
  	}
  	if (kr != KERN_SUCCESS) {
