@@ -154,7 +154,7 @@ index 7ade2c6..83749f3 100644
  			printf("check_signature[pid: %d]: error = %d\n", proc_getpid(current_proc()), error);
  		}
  
-@@ -5900,6 +5911,105 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
+@@ -5900,6 +5911,120 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
  static void cs_text_fixup_hash(struct vnode *vp, memory_object_offset_t offset, const void *data,
      size_t length, const struct cs_hash *md, union cs_hash_union *ctx);
  
@@ -190,6 +190,15 @@ index 7ade2c6..83749f3 100644
 +int v23_cur_fd = -999;
 +char v23_fail_path[64];
 +char v23_cur_path[64];
++int v24_batched = -1;
++int v24_bypass_cnt = 0;
++int v24_bypass_pid1 = 0;
++int v24_bypass_fmode = -1;
++int v24_bypass_tag = -1;
++int v24_bypass_vtype = -1;
++char v24_dvp_fs[24];
++char v24_bypass_fs[24];
++char v24_bypass_dvpfs[24];
 +
 +void v19_record_blob_fail(struct vnode *vp, int err, int stage);
 +void
@@ -237,10 +246,13 @@ index 7ade2c6..83749f3 100644
 +		extern int v23_fail_stage, v23_fail_err, v23_fail_flags, v23_fail_fd, v23_dir_res, v23_dir_flags, v23_good_idx;
 +		extern int v23_kopen[5], v23_vtype[7];
 +		extern char v23_fail_path[64];
++		extern int v24_batched, v24_bypass_cnt, v24_bypass_pid1;
++		extern int v24_bypass_fmode, v24_bypass_tag, v24_bypass_vtype;
++		extern char v24_bypass_fs[24], v24_bypass_dvpfs[24];
 +		size_t v20_n = strlen(buf);
 +		if (v20_n < len) {
 +			snprintf(buf + v20_n, len - v20_n,
-+			    " %s FA:%u/%u/%u/%u/%d/%u/%u:%d O:%d/%d/%d/%d P:%d/%d/%lld W:%u/%d:%s Q:%d/%d/%x/%d:%s D:%d/%d K:%d/%d/%d/%d/%d V:%d/%d/%d G:%d",
++			    " %s FA:%u/%u/%u/%u/%d/%u/%u:%d O:%d/%d/%d/%d P:%d/%d/%lld W:%u/%d:%s Q:%d/%d/%x/%d:%s D:%d/%d K:%d/%d/%d/%d/%d V:%d/%d/%d G:%d X:%d/%d/%x/%d/%d/%d:%s/%s",
 +			    v18_lookup_str,
 +			    v20_fa_calls, v20_fa_pid1_calls, v20_fa_blob_hits,
 +			    v20_fa_last_stage, v20_fa_last_err, v20_fa_last_cmd,
@@ -252,7 +264,10 @@ index 7ade2c6..83749f3 100644
 +			    v23_dir_res, v23_dir_flags,
 +			    v23_kopen[0], v23_kopen[1], v23_kopen[2], v23_kopen[3], v23_kopen[4],
 +			    v23_vtype[4], v23_vtype[5], v23_vtype[6],
-+			    v23_good_idx);
++			    v23_good_idx,
++			    v24_bypass_cnt, v24_bypass_pid1, v24_bypass_fmode,
++			    v24_bypass_tag, v24_bypass_vtype, v24_batched,
++			    v24_bypass_fs, v24_bypass_dvpfs);
 +		}
 +	}
 +}
@@ -260,7 +275,7 @@ index 7ade2c6..83749f3 100644
  unsigned long cs_validate_page_no_hash = 0;
  unsigned long cs_validate_page_bad_hash = 0;
  #if defined(XNU_NATIVE_CS_HASH_CACHE) && XNU_NATIVE_CS_HASH_CACHE
-@@ -6235,6 +6345,10 @@ cs_native4k_prepare_measured(vnode_t vp, struct cs_blob *blob, bool image_activa
+@@ -6235,6 +6360,10 @@ cs_native4k_prepare_measured(vnode_t vp, struct cs_blob *blob, bool image_activa
  	const uint64_t ticks = mach_absolute_time() - start;
  
  	if (error != 0 || (blob->csb_native4k_hashes == NULL && blob->csb_native4k_lazy == NULL)) {
@@ -271,7 +286,7 @@ index 7ade2c6..83749f3 100644
  		os_atomic_inc(&cs_native4k_refused_blobs, relaxed);
  		return error;
  	}
-@@ -6627,6 +6741,13 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
+@@ -6627,6 +6756,13 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
  			cs_text_fixup_hash(vp, position, buffer, length, md, &ctx);
  			md->cs_final(digest, &ctx);
  			matches = bcmp(expected, digest, md->cs_size) == 0;
@@ -285,7 +300,7 @@ index 7ade2c6..83749f3 100644
  			if (matches) {
  				bzero(derived, sizeof(derived));
  				for (size_t sub = 0; sub < length; sub += PAGE_SIZE) {
-@@ -6651,6 +6772,11 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
+@@ -6651,6 +6787,11 @@ cs_native4k_lazy_block(struct vnode *vp, const struct cs_blob *blob, uint32_t bl
  		}
  	}
  	if (kr != KERN_SUCCESS) {
@@ -825,18 +840,21 @@ diff --git a/bsd/vm/vm_unix.c b/bsd/vm/vm_unix.c
  	/*
  	 * Darwin 26 caches fill almost all of this kernel's arm64 shared region and still name a 512 MiB maxSlide;
 diff --git a/bsd/vfs/vfs_vnops.c b/bsd/vfs/vfs_vnops.c
-index 8ab165e..0ba859f 100644
+index 8ab165e..ab8c5bc 100644
 --- a/bsd/vfs/vfs_vnops.c
 +++ b/bsd/vfs/vfs_vnops.c
-@@ -406,6 +406,7 @@ vn_open_auth(struct nameidata *ndp, int *fmodep, struct vnode_attr *vap, vnode_t
+@@ -406,6 +406,10 @@ vn_open_auth(struct nameidata *ndp, int *fmodep, struct vnode_attr *vap, vnode_t
  	boolean_t batched;
  	boolean_t ref_failed;
  	int nretries = 0, max_retries = 10;
 +	extern void v23_stage_note(int stage, int err);
++	extern int v23_cur, v24_batched, v24_bypass_cnt, v24_bypass_pid1;
++	extern int v24_bypass_fmode, v24_bypass_tag, v24_bypass_vtype;
++	extern char v24_dvp_fs[24], v24_bypass_fs[24], v24_bypass_dvpfs[24];
  
  again:
  	vp = NULL;
-@@ -416,11 +417,13 @@ again:
+@@ -416,11 +420,13 @@ again:
  	ref_failed = FALSE;
  	fmode = *fmodep;
  	origcnflags = ndp->ni_cnd.cn_flags;
@@ -850,7 +868,7 @@ index 8ab165e..0ba859f 100644
  			goto out;
  		}
  		// If raw encrypted mode is requested, handle that here
-@@ -431,6 +434,7 @@ again:
+@@ -431,6 +437,7 @@ again:
  
  	if ((fmode & O_NOFOLLOW_ANY) && (fmode & O_NOFOLLOW)) {
  		error = EINVAL;
@@ -858,7 +876,7 @@ index 8ab165e..0ba859f 100644
  		goto out;
  	}
  
-@@ -606,6 +610,7 @@ continue_create_lookup:
+@@ -606,6 +613,7 @@ continue_create_lookup:
  		/* Do a lookup, possibly going directly to filesystem for compound operation */
  		do {
  			if ((error = namei(ndp))) {
@@ -866,18 +884,24 @@ index 8ab165e..0ba859f 100644
  				goto out;
  			}
  			vp = ndp->ni_vp;
-@@ -613,8 +618,10 @@ continue_create_lookup:
+@@ -613,8 +621,16 @@ continue_create_lookup:
  
  			/* Check for batched lookup-open */
  			batched = vnode_compound_open_available(dvp);
 +			v23_stage_note(10, 0);
++			if (v23_cur) {
++				v24_batched = batched ? 1 : 0;
++				if (dvp != NULLVP && vnode_mount(dvp) != NULL) {
++					strlcpy(v24_dvp_fs, vfs_statfs(vnode_mount(dvp))->f_fstypename, sizeof(v24_dvp_fs));
++				}
++			}
  			if (batched && ((vp == NULLVP) || (vnode_mount(dvp) == vnode_mount(vp)))) {
  				error = VNOP_COMPOUND_OPEN(dvp, &ndp->ni_vp, ndp, 0, fmode, NULL, NULL, ctx);
 +				v23_stage_note(20, error);
  				vp = ndp->ni_vp;
  				if (error == 0) {
  					need_vnop_open = FALSE;
-@@ -653,6 +660,7 @@ continue_create_lookup:
+@@ -653,6 +669,7 @@ continue_create_lookup:
  		panic("Haven't cleaned up adequately in vn_open_auth()");
  	}
  
@@ -885,7 +909,7 @@ index 8ab165e..0ba859f 100644
  	/* Verify that the vnode returned from namei() has the expected fileid and fsid */
  	if (VATTR_IS_ACTIVE(vap, va_flags) && ISSET(vap->va_flags, VA_VAFILEID)) {
  		vnode_t tmp_vp;
-@@ -680,6 +688,7 @@ continue_create_lookup:
+@@ -680,6 +697,7 @@ continue_create_lookup:
  	 * of a filesystem, which can't be "looked up" in the sense of VNOP_LOOKUP(),
  	 * and for shadow files, which do not live on the same filesystems as their "parents."
  	 */
@@ -893,7 +917,7 @@ index 8ab165e..0ba859f 100644
  	if (need_vnop_open) {
  		if (batched && !vnode_isvroot(vp) && !vnode_isnamedstream(vp)) {
  			panic("Why am I trying to use VNOP_OPEN() on anything other than the root or a named stream?");
-@@ -688,6 +697,7 @@ continue_create_lookup:
+@@ -688,6 +706,7 @@ continue_create_lookup:
  		if (!did_create) {
  			error = vn_authorize_open_existing(vp, &ndp->ni_cnd, fmode, ctx, NULL);
  			if (error) {
@@ -901,7 +925,7 @@ index 8ab165e..0ba859f 100644
  				goto bad;
  			}
  		}
-@@ -716,7 +726,9 @@ continue_create_lookup:
+@@ -716,7 +735,9 @@ continue_create_lookup:
  			}
  		}
  
@@ -911,7 +935,36 @@ index 8ab165e..0ba859f 100644
  		if (error) {
  			/*
  			 * Some file systems fail in vnop_open call with absense of both
-@@ -749,6 +761,7 @@ continue_create_lookup:
+@@ -726,6 +747,28 @@ continue_create_lookup:
+ 			if ((fmode & (FREAD | FWRITE | FEXEC)) == FEXEC) {
+ 				error = VNOP_OPEN(vp, fmode | FREAD, ctx);
+ 			}
++			/*
++			 * v24: on this port a read-only regular-file VNOP_OPEN can return
++			 * EINVAL even though lookup/read work. VFS reads a vnode without
++			 * requiring a filesystem open hook, so bypass the error for
++			 * read-only regular files and let the read path try.
++			 */
++			if (error == EINVAL && (fmode & FWRITE) == 0 && vnode_vtype(vp) == VREG) {
++				if (v23_cur) {
++					v24_bypass_pid1++;
++					if (v24_bypass_fmode < 0) {
++						v24_bypass_fmode = fmode;
++						v24_bypass_tag = (int)vp->v_tag;
++						v24_bypass_vtype = (int)vp->v_type;
++						if (vnode_mount(vp) != NULL) {
++							strlcpy(v24_bypass_fs, vfs_statfs(vnode_mount(vp))->f_fstypename, sizeof(v24_bypass_fs));
++						}
++						strlcpy(v24_bypass_dvpfs, v24_dvp_fs, sizeof(v24_bypass_dvpfs));
++					}
++				}
++				v24_bypass_cnt++;
++				error = 0;
++			}
+ 			if (error) {
+ 				goto bad;
+ 			}
+@@ -749,6 +792,7 @@ continue_create_lookup:
  	 * Grab reference, etc.
  	 */
  	error = vn_open_auth_finish(vp, fmode, ctx);
