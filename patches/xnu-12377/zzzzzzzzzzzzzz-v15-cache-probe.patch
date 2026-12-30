@@ -197,7 +197,7 @@ index f2b0e86..671031c 100644
 +			}
 +		}
 +		{
-+			vnode_t v27b_root = (vnode_t)native_owner_cache_original_root;
++			vnode_t v27b_root = rootvnode->v_mount->mnt_vnodecovered;
 +			if (v27b_root != NULLVP && vnode_getwithref(v27b_root) == 0) {
 +				struct nameidata v27b_nd;
 +				NDINIT(&v27b_nd, LOOKUP, OP_LOOKUP, USEDVP, UIO_SYSSPACE,
