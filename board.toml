@@ -157,6 +157,10 @@ kernel_args = [
   "data-persist=2",
   "aks=1",
   "aks-sls=3",
+  # v40: genuine Apple boot arg. With a separate writable Data volume it makes keybagd take
+  # the no-system-keybag allow-list path (MKB_INIT: No system keybag loaded) instead of the fatal
+  # recovery path; upstream probe-keybag-bypass.py verifies this exact argument.
+  "-apfs_shared_datavolume",
   # boot-shims addon (owner apfs_boot_util) + addon staging on Data.
   "gpu-addon=1",
   "apfs-boot-shim=1",
