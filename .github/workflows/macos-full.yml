@@ -200,6 +200,8 @@ jobs:
           curl -fsSL --retry 3 -o dtc.tar.xz https://www.kernel.org/pub/software/utils/dtc/dtc-1.7.2.tar.xz
           tar -xf dtc.tar.xz
           make -C dtc-1.7.2 -j4 NO_PYTHON=1 NO_YAML=1 PREFIX="$DTC_PREFIX" EXTRA_CFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-sign-compare" install
+          install_name_tool -id "$DTC_PREFIX/lib/libfdt.dylib.1" "$DTC_PREFIX/lib/libfdt.dylib.1" 2>/dev/null || true
+          for b in "$DTC_PREFIX"/bin/*; do install_name_tool -change libfdt.dylib.1 "$DTC_PREFIX/lib/libfdt.dylib.1" "$b" 2>/dev/null || true; done
           echo "$DTC_PREFIX/bin" >> "$GITHUB_PATH"
           "$DTC_PREFIX/bin/fdtput" --version
           "$DTC_PREFIX/bin/fdtget" --version
