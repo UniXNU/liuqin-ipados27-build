@@ -547,6 +547,7 @@ jobs:
           cp "$UNIXNU_WORK/dist/"* dist-upload/ 2>/dev/null || true
           cp "$UNIXNU_WORK/logs/"*.log logs-upload/ 2>/dev/null || true
           cp "$UNIXNU_WORK/kernel/kernel.json" logs-upload/ 2>/dev/null || true
+          cp "$UNIXNU_WORK/kernel/kernel.map.json" logs-upload/ 2>/dev/null || true
           ls -la dist-upload logs-upload || true
       - name: Upload boot images and reports
         if: always() && hashFiles('dist-upload/boot.img') != ''

@@ -32,6 +32,7 @@ extern int native_ufs_log_sync(void);
 extern int native_ufs_log_panic(void);
 extern unsigned native_ufs_store_gpt_check(void);
 extern int native_ufs_debug_log_read(uint64_t, uint32_t, void *) __attribute__((weak_import));
+extern int native_ufs_debug_marker_write(uint32_t) __attribute__((weak_import));
 
 /* XNU kernel message buffer (bsd/sys/msgbuf.h leading fields). */
 struct boot_log_msgbuf {
@@ -763,12 +764,10 @@ void boot_log_tick(unsigned now)
     if (__atomic_exchange_n(&boot_log_started, 1, __ATOMIC_ACQ_REL)) return;
     uint32_t mode = 0;
     if (!PE_parse_boot_argn("log", &mode, sizeof mode) || mode != 1) return;
-    /* v34: a completed recording boot leaves block 8191 marked; the next boot keeps the log intact for the dump-boot probe. */
-    if (v34_marker_recorded()) {
-        /* Tell SourceStorage's boot_log_check that no writer is expected on this dump boot. */
-        boot_log_state = 4;
-        boot_log_rounds = 1;
-        return;
+    /* v35: v34 left a marker when a recording boot reached load_init_program; clear it so the
+     * kernel probe does not turn the next normal boot into a dump panic. The writer then runs normally. */
+    if (v34_marker_recorded() && &native_ufs_debug_marker_write) {
+        (void)native_ufs_debug_marker_write(0);
     }
     boot_log_buffer = (uint8_t *)IOMallocAligned(LogMsgBlocks * LogBlock, LogBlock);
     if (!boot_log_buffer) {
