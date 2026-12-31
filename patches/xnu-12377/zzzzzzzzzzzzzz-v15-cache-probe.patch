@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index f2b0e86..671031c 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -11049,6 +11049,341 @@ load_init_program(proc_t p)
+@@ -11049,6 +11049,374 @@ load_init_program(proc_t p)
  	}
  #endif
  #endif
@@ -50,6 +50,12 @@ index f2b0e86..671031c 100644
 +		extern unsigned char v32_b16[7][16];
 +		extern int v32_wstat[4], v32_xstat[4];
 +		extern unsigned int v32_wbytes[4][4], v32_xbytes[4][4];
++		extern int v33_geost[2];
++		extern unsigned long long v33_geo[2][4];
++		extern int v33_ctl;
++		extern unsigned int v33_ctlm, v33_ctlw[4];
++		extern int v33_st[3][4];
++		extern unsigned int v33_metaarr[3][4], v33_w0[3][4], v33_w1[3][4];
 +		int v15_err[7];
 +		mount_t v18_root_mp = rootvnode != NULLVP ? rootvnode->v_mount : NULL;
 +		mount_t v18_pb_mp = NULL;
@@ -288,6 +294,33 @@ index f2b0e86..671031c 100644
 +			}
 +		}
 +		{
++			extern int native_ufs_debug_read_ex(const char *window, unsigned long long off, void *dst, unsigned long long len, int mode, unsigned int *meta) __attribute__((weak_import));
++			extern int native_ufs_debug_geo(const char *window, unsigned long long *out) __attribute__((weak_import));
++			static const char *const v33_wins[4] = { "OS", "SystemOS", "SystemOS", "SystemOS" };
++			static const unsigned long long v33_offs[4] = { 0x31ad15000ULL, 0x2ad10000ULL, 0x2e4f1000ULL, 0x3b76f000ULL };
++			static const char *const v33_gw[2] = { "OS", "SystemOS" };
++			for (int v33_g = 0; v33_g < 2; v33_g++) {
++				unsigned long long v33_go[4] = {0,0,0,0};
++				v33_geost[v33_g] = (&native_ufs_debug_geo) ? native_ufs_debug_geo(v33_gw[v33_g], v33_go) : -9998;
++				for (int v33_j = 0; v33_j < 4; v33_j++) v33_geo[v33_g][v33_j] = v33_go[v33_j];
++			}
++			{
++				unsigned int v33_c[4] = {0,0,0,0}; unsigned int v33_cm = 0xdead;
++				v33_ctl = (&native_ufs_debug_read_ex) ? native_ufs_debug_read_ex("SystemOS", 0, v33_c, 16, 0, &v33_cm) : -9998;
++				for (int v33_j = 0; v33_j < 4; v33_j++) v33_ctlw[v33_j] = v33_c[v33_j];
++				v33_ctlm = v33_cm;
++			}
++			for (int v33_k = 0; v33_k < 4; v33_k++) {
++				static const int v33_modes[3] = { 0, 2, 3 };
++				for (int v33_m = 0; v33_m < 3; v33_m++) {
++					unsigned int v33_t[4] = {0,0,0,0}; unsigned int v33_meta = 0xdead;
++					v33_st[v33_m][v33_k] = (&native_ufs_debug_read_ex) ? native_ufs_debug_read_ex(v33_wins[v33_k], v33_offs[v33_k], v33_t, 16, v33_modes[v33_m], &v33_meta) : -9998;
++					v33_metaarr[v33_m][v33_k] = v33_meta;
++					v33_w0[v33_m][v33_k] = v33_t[0]; v33_w1[v33_m][v33_k] = v33_t[1];
++				}
++			}
++		}
++		{
 +			vnode_t v27b_root = rootvnode->v_mount->mnt_vnodecovered;
 +			if (v27b_root != NULLVP && vnode_getwithref(v27b_root) == 0) {
 +				struct nameidata v27b_nd;
@@ -407,7 +440,7 @@ index 7ade2c6..83749f3 100644
  			printf("check_signature[pid: %d]: error = %d\n", proc_getpid(current_proc()), error);
  		}
  
-@@ -5900,6 +5911,263 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
+@@ -5900,6 +5911,260 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
  static void cs_text_fixup_hash(struct vnode *vp, memory_object_offset_t offset, const void *data,
      size_t length, const struct cs_hash *md, union cs_hash_union *ctx);
  
@@ -495,6 +528,12 @@ index 7ade2c6..83749f3 100644
 +unsigned char v32_b16[7][16];
 +int v32_wstat[4] = { -999, -999, -999, -999 }, v32_xstat[4] = { -999, -999, -999, -999 };
 +unsigned int v32_wbytes[4][4], v32_xbytes[4][4];
++int v33_geost[2] = { -999, -999 };
++unsigned long long v33_geo[2][4];
++int v33_ctl = -999;
++unsigned int v33_ctlm, v33_ctlw[4];
++int v33_st[3][4];
++unsigned int v33_metaarr[3][4], v33_w0[3][4], v33_w1[3][4];
 +
 +void v19_record_blob_fail(struct vnode *vp, int err, int stage);
 +void
@@ -622,47 +661,38 @@ index 7ade2c6..83749f3 100644
 +		}
 +	}
 +	{
-+		extern int v32_e0[7], v32_e1[7], v32_e2[7], v32_res0[7], v32_res1[7], v32_res2[7];
-+		extern long long v32_sz0[7], v32_sz1[7], v32_sz2[7];
-+		extern unsigned int v32_u0[7], v32_u1[7], v32_u2[7];
-+		extern unsigned char v32_b16[7][16];
-+		extern int v32_wstat[4], v32_xstat[4];
-+		extern unsigned int v32_wbytes[4][4], v32_xbytes[4][4];
-+		size_t v32_n = strlen(buf);
-+		if (v32_n < len) {
-+			snprintf(buf + v32_n, len - v32_n,
-+			    " S:%d/%lld/%d/%x,%d/%lld/%d/%x,%d/%lld/%d/%x,%d/%lld/%d/%x"
-+			    " T:%d/%lld/%d/%x,%d/%lld/%d/%x,%d/%lld/%d/%x,%d/%lld/%d/%x"
-+			    " U:%d/%lld/%d/%x,%d/%lld/%d/%x,%d/%lld/%d/%x,%d/%lld/%d/%x",
-+			    v32_e0[1], v32_sz0[1], v32_res0[1], v32_u0[1], v32_e0[2], v32_sz0[2], v32_res0[2], v32_u0[2],
-+			    v32_e0[3], v32_sz0[3], v32_res0[3], v32_u0[3], v32_e0[4], v32_sz0[4], v32_res0[4], v32_u0[4],
-+			    v32_e1[1], v32_sz1[1], v32_res1[1], v32_u1[1], v32_e1[2], v32_sz1[2], v32_res1[2], v32_u1[2],
-+			    v32_e1[3], v32_sz1[3], v32_res1[3], v32_u1[3], v32_e1[4], v32_sz1[4], v32_res1[4], v32_u1[4],
-+			    v32_e2[1], v32_sz2[1], v32_res2[1], v32_u2[1], v32_e2[2], v32_sz2[2], v32_res2[2], v32_u2[2],
-+			    v32_e2[3], v32_sz2[3], v32_res2[3], v32_u2[3], v32_e2[4], v32_sz2[4], v32_res2[4], v32_u2[4]);
++		extern int v33_geost[2];
++		extern unsigned long long v33_geo[2][4];
++		extern int v33_ctl;
++		extern unsigned int v33_ctlm, v33_ctlw[4];
++		extern int v33_st[3][4];
++		extern unsigned int v33_metaarr[3][4], v33_w0[3][4], v33_w1[3][4];
++		size_t v33_n = strlen(buf);
++		if (v33_n < len) {
++			snprintf(buf + v33_n, len - v33_n,
++			    " G:%x:%llx/%llx/%llx/%llx,%x:%llx/%llx/%llx/%llx C:%d/%x:%08x.%08x.%08x.%08x",
++			    v33_geost[0], v33_geo[0][0], v33_geo[0][1], v33_geo[0][2], v33_geo[0][3],
++			    v33_geost[1], v33_geo[1][0], v33_geo[1][1], v33_geo[1][2], v33_geo[1][3],
++			    v33_ctl, v33_ctlm, v33_ctlw[0], v33_ctlw[1], v33_ctlw[2], v33_ctlw[3]);
 +		}
-+		v32_n = strlen(buf);
-+		if (v32_n < len) {
-+			snprintf(buf + v32_n, len - v32_n,
-+			    " B:%08x.%08x.%08x.%08x,%08x.%08x.%08x.%08x,%08x.%08x.%08x.%08x,%08x.%08x.%08x.%08x",
-+			    *(unsigned int *)&v32_b16[1][0], *(unsigned int *)&v32_b16[1][4], *(unsigned int *)&v32_b16[1][8], *(unsigned int *)&v32_b16[1][12],
-+			    *(unsigned int *)&v32_b16[2][0], *(unsigned int *)&v32_b16[2][4], *(unsigned int *)&v32_b16[2][8], *(unsigned int *)&v32_b16[2][12],
-+			    *(unsigned int *)&v32_b16[3][0], *(unsigned int *)&v32_b16[3][4], *(unsigned int *)&v32_b16[3][8], *(unsigned int *)&v32_b16[3][12],
-+			    *(unsigned int *)&v32_b16[4][0], *(unsigned int *)&v32_b16[4][4], *(unsigned int *)&v32_b16[4][8], *(unsigned int *)&v32_b16[4][12]);
-+		}
-+		v32_n = strlen(buf);
-+		if (v32_n < len) {
-+			snprintf(buf + v32_n, len - v32_n,
-+			    " W:%x:%08x.%08x.%08x.%08x,%x:%08x.%08x.%08x.%08x,%x:%08x.%08x.%08x.%08x,%x:%08x.%08x.%08x.%08x"
-+			    " X:%x:%08x.%08x.%08x.%08x,%x:%08x.%08x.%08x.%08x,%x:%08x.%08x.%08x.%08x,%x:%08x.%08x.%08x.%08x",
-+			    v32_wstat[0], v32_wbytes[0][0], v32_wbytes[0][1], v32_wbytes[0][2], v32_wbytes[0][3],
-+			    v32_wstat[1], v32_wbytes[1][0], v32_wbytes[1][1], v32_wbytes[1][2], v32_wbytes[1][3],
-+			    v32_wstat[2], v32_wbytes[2][0], v32_wbytes[2][1], v32_wbytes[2][2], v32_wbytes[2][3],
-+			    v32_wstat[3], v32_wbytes[3][0], v32_wbytes[3][1], v32_wbytes[3][2], v32_wbytes[3][3],
-+			    v32_xstat[0], v32_xbytes[0][0], v32_xbytes[0][1], v32_xbytes[0][2], v32_xbytes[0][3],
-+			    v32_xstat[1], v32_xbytes[1][0], v32_xbytes[1][1], v32_xbytes[1][2], v32_xbytes[1][3],
-+			    v32_xstat[2], v32_xbytes[2][0], v32_xbytes[2][1], v32_xbytes[2][2], v32_xbytes[2][3],
-+			    v32_xstat[3], v32_xbytes[3][0], v32_xbytes[3][1], v32_xbytes[3][2], v32_xbytes[3][3]);
++		v33_n = strlen(buf);
++		if (v33_n < len) {
++			snprintf(buf + v33_n, len - v33_n,
++			    " A0:%d/%x:%08x.%08x,%d/%x:%08x.%08x,%d/%x:%08x.%08x,%d/%x:%08x.%08x"
++			    " A2:%d/%x:%08x.%08x,%d/%x:%08x.%08x,%d/%x:%08x.%08x,%d/%x:%08x.%08x"
++			    " A3:%d/%x:%08x.%08x,%d/%x:%08x.%08x,%d/%x:%08x.%08x,%d/%x:%08x.%08x",
++			    v33_st[0][0], v33_metaarr[0][0], v33_w0[0][0], v33_w1[0][0],
++			    v33_st[0][1], v33_metaarr[0][1], v33_w0[0][1], v33_w1[0][1],
++			    v33_st[0][2], v33_metaarr[0][2], v33_w0[0][2], v33_w1[0][2],
++			    v33_st[0][3], v33_metaarr[0][3], v33_w0[0][3], v33_w1[0][3],
++			    v33_st[1][0], v33_metaarr[1][0], v33_w0[1][0], v33_w1[1][0],
++			    v33_st[1][1], v33_metaarr[1][1], v33_w0[1][1], v33_w1[1][1],
++			    v33_st[1][2], v33_metaarr[1][2], v33_w0[1][2], v33_w1[1][2],
++			    v33_st[1][3], v33_metaarr[1][3], v33_w0[1][3], v33_w1[1][3],
++			    v33_st[2][0], v33_metaarr[2][0], v33_w0[2][0], v33_w1[2][0],
++			    v33_st[2][1], v33_metaarr[2][1], v33_w0[2][1], v33_w1[2][1],
++			    v33_st[2][2], v33_metaarr[2][2], v33_w0[2][2], v33_w1[2][2],
++			    v33_st[2][3], v33_metaarr[2][3], v33_w0[2][3], v33_w1[2][3]);
 +		}
 +	}
 +	}

@@ -2189,6 +2189,8 @@ public:
   IOReturn doAsyncReadWrite (IOMemoryDescriptor *, UInt64, UInt64, IOStorageAttributes *, IOStorageCompletion *) override;
   int debugReadWindow (uint64_t offset, void *dst, uint64_t length);
   int debugReadRaw (uint64_t offset, void *dst, uint64_t length);
+  int debugReadEx (uint64_t offset, void *dst, uint64_t length, int mode, uint32_t *meta);
+  void debugInfo (uint64_t out[4]);
 };
 OSDefineMetaClassAndStructors (NativeUfsBlock, IOBlockStorageDevice)
 
@@ -2791,6 +2793,58 @@ int NativeUfsBlock::debugReadRaw (uint64_t offset, void *dst, uint64_t length)
   return result == kIOReturnSuccess ? 0 : -1013 - static_cast<int> (result & 0xff);
 }
 
+int NativeUfsBlock::debugReadEx (uint64_t offset, void *dst, uint64_t length, int mode, uint32_t *meta)
+{
+  if (!online || !dst || !length || length > 64 || (offset & 4095) || !windowLock ||
+      offset > bytes || length > bytes - offset) return -1031;
+  uint64_t at = absolute + offset;
+  if (at & 4095) return -1032;
+  uint64_t lba = at / 4096;
+  if (meta) meta[0] = 0xffffffffU;
+  if (mode == 0) {
+    uint8_t tmp[4096];
+    memset (tmp, 0x3C, sizeof (tmp));
+    IOReturn r = hostRead4k (0, lba, 1, tmp);
+    if (r == kIOReturnSuccess) memcpy (dst, tmp, static_cast<size_t> (length));
+    if (meta) meta[0] = 1;
+    return r == kIOReturnSuccess ? 0 : -1033 - static_cast<int> (r & 0xff);
+  }
+  if (mode == 2) {
+    static uint8_t aligned[32768] __attribute__((aligned(4096)));
+    memset (aligned, 0x4D, sizeof (aligned));
+    UfsPrd prd[kMaxPrds];
+    unsigned prds = hostBuildPrds (aligned, sizeof (aligned), prd);
+    if (meta) meta[0] = prds;
+    IOReturn r = hostRead4k (0, lba, 8, aligned);
+    if (r == kIOReturnSuccess) memcpy (dst, aligned, static_cast<size_t> (length));
+    return r == kIOReturnSuccess ? 0 : -1043 - static_cast<int> (r & 0xff);
+  }
+  if (mode == 3 || mode == 4) {
+    const uint32_t blocks = mode == 3 ? 8U : 1U;
+    bool pooled;
+    const UfsSlot slot = hostSlotTake (&pooled);
+    memset (slot.data, 0x5A, static_cast<size_t> (blocks) * 4096U);
+    uint8_t cdb[10] = { 0x28, 0, uint8_t (lba >> 24), uint8_t (lba >> 16), uint8_t (lba >> 8), uint8_t (lba),
+                        0, uint8_t (blocks >> 8), uint8_t (blocks), 0 };
+    uint32_t scsi = 0xffff;
+    IOReturn r = hostScsiDir (slot, 0, cdb, 10, 2, blocks * 4096U, 1000000, &scsi, nullptr, 0);
+    if (r == kIOReturnSuccess) memcpy (dst, slot.data, static_cast<size_t> (length));
+    hostSlotGive (slot, pooled);
+    if (meta) meta[0] = scsi;
+    return r == kIOReturnSuccess ? 0 : -1053 - static_cast<int> (r & 0xff);
+  }
+  return -1099;
+}
+
+void NativeUfsBlock::debugInfo (uint64_t out[4])
+{
+  out[0] = absolute;
+  out[1] = bytes;
+  out[2] = bounces[0] ? static_cast<uint64_t> (reinterpret_cast<uintptr_t> (bounces[0]) & 0xfffU) : 0;
+  out[3] = bounces[0] ? hostDmaAddress (bounces[0]) : 0;
+}
+
+
 // One row of command and wait statistics for the board's log. It only reads counters, so any context may call it.
 //   direct, staged    data commands straight to or from the caller's pages, and through the slot's data area with a copy
 //   busy              commands the device answered with BUSY or TASK SET FULL and the driver sent again
@@ -3372,6 +3426,31 @@ extern "C" int native_ufs_debug_raw (const char *window, uint64_t offset, void *
     NativeUfsBlock *device = gPendingDevice[i];
     if (device && device->windowLabel () && !strcmp (device->windowLabel (), window))
       return device->debugReadRaw (offset, dst, length);
+  }
+  return -1000;
+}
+
+
+extern "C" int native_ufs_debug_read_ex (const char *window, uint64_t offset, void *dst, uint64_t length, int mode, uint32_t *meta)
+{
+  if (!window || !dst) return -1000;
+  for (unsigned i = 0; i < 4; ++i) {
+    NativeUfsBlock *device = gPendingDevice[i];
+    if (device && device->windowLabel () && !strcmp (device->windowLabel (), window))
+      return device->debugReadEx (offset, dst, length, mode, meta);
+  }
+  return -1000;
+}
+
+extern "C" int native_ufs_debug_geo (const char *window, uint64_t *out)
+{
+  if (!window || !out) return -1000;
+  for (unsigned i = 0; i < 4; ++i) {
+    NativeUfsBlock *device = gPendingDevice[i];
+    if (device && device->windowLabel () && !strcmp (device->windowLabel (), window)) {
+      device->debugInfo (out);
+      return 0;
+    }
   }
   return -1000;
 }
