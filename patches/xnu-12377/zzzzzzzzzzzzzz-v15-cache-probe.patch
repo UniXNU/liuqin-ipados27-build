@@ -2,7 +2,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index f2b0e86..671031c 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -11049,6 +11049,250 @@ load_init_program(proc_t p)
+@@ -11049,6 +11049,283 @@ load_init_program(proc_t p)
  	}
  #endif
  #endif
@@ -38,6 +38,12 @@ index f2b0e86..671031c 100644
 +		extern int v27b_rd_err, v27b_rd_resid, v27b_de_err, v27b_rf_err;
 +		extern long long v27b_size, v27b_alloc, v27b_de_sz, v27b_rf_sz;
 +		extern unsigned int v27b_u32;
++		extern int v31_xh_err[7], v31_xh_len[7], v31_xh_type[7];
++		extern unsigned int v31_xh_magic[7];
++		extern long long v31_xh_usize[7];
++		extern int v31_xr_err[7], v31_xr_len[7];
++		extern unsigned int v31_xr_u32[7];
++		extern int v31_mflag[7];
 +		int v15_err[7];
 +		mount_t v18_root_mp = rootvnode != NULLVP ? rootvnode->v_mount : NULL;
 +		mount_t v18_pb_mp = NULL;
@@ -192,6 +198,33 @@ index f2b0e86..671031c 100644
 +					v27_xsz = 0;
 +					v27_rf_err[v27_i] = vn_getxattr(v27_vp, "com.apple.ResourceFork", NULL, &v27_xsz, 0x0028, vfs_context_current());
 +					v27_rf_sz[v27_i] = (long long)v27_xsz;
++					v31_mflag[v27_i] = (int)(v27_vp->v_mount->mnt_flag & 0xffff);
++					{
++						UIO_STACKBUF(v31_ubuf, 1);
++						char v31_hb[16];
++						size_t v31_hl = 0;
++						uio_t v31_hu = uio_createwithbuffer(1, 0, UIO_SYSSPACE, UIO_READ, v31_ubuf, sizeof(v31_ubuf));
++						uio_addiov(v31_hu, CAST_USER_ADDR_T(v31_hb), sizeof(v31_hb));
++						int v31_he = vn_getxattr(v27_vp, "com.apple.decmpfs", v31_hu, &v31_hl, 0x0028, vfs_context_current());
++						v31_xh_err[v27_i] = v31_he;
++						v31_xh_len[v27_i] = (int)v31_hl;
++						if (v31_he == 0 && v31_hl >= 16) {
++							memcpy(&v31_xh_magic[v27_i], v31_hb, 4);
++							memcpy(&v31_xh_type[v27_i], v31_hb + 4, 4);
++							memcpy(&v31_xh_usize[v27_i], v31_hb + 8, 8);
++						}
++						UIO_STACKBUF(v31_rbuf, 1);
++						char v31_rb[16];
++						size_t v31_rl = 0;
++						uio_t v31_ru = uio_createwithbuffer(1, 0, UIO_SYSSPACE, UIO_READ, v31_rbuf, sizeof(v31_rbuf));
++						uio_addiov(v31_ru, CAST_USER_ADDR_T(v31_rb), sizeof(v31_rb));
++						int v31_re = vn_getxattr(v27_vp, "com.apple.ResourceFork", v31_ru, &v31_rl, 0x0028, vfs_context_current());
++						v31_xr_err[v27_i] = v31_re;
++						v31_xr_len[v27_i] = (int)v31_rl;
++						if (v31_re == 0 && v31_rl >= 4) {
++							memcpy(&v31_xr_u32[v27_i], v31_rb, 4);
++						}
++					}
 +					vnode_put(v27_vp);
 +				}
 +			}
@@ -316,7 +349,7 @@ index 7ade2c6..83749f3 100644
  			printf("check_signature[pid: %d]: error = %d\n", proc_getpid(current_proc()), error);
  		}
  
-@@ -5900,6 +5911,175 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
+@@ -5900,6 +5911,210 @@ extern struct vnode *vnode_pager_lookup_vnode(memory_object_t pager);
  static void cs_text_fixup_hash(struct vnode *vp, memory_object_offset_t offset, const void *data,
      size_t length, const struct cs_hash *md, union cs_hash_union *ctx);
  
@@ -386,6 +419,15 @@ index 7ade2c6..83749f3 100644
 +int v27b_rd_err = -999, v27b_rd_resid = -999, v27b_de_err = -999, v27b_rf_err = -999;
 +long long v27b_size = -1, v27b_alloc = -1, v27b_de_sz = -1, v27b_rf_sz = -1;
 +unsigned int v27b_u32 = 0;
++int v31_xh_err[7] = { -999, -999, -999, -999, -999, -999, -999 };
++int v31_xh_len[7] = { -1, -1, -1, -1, -1, -1, -1 };
++unsigned int v31_xh_magic[7];
++int v31_xh_type[7] = { -1, -1, -1, -1, -1, -1, -1 };
++long long v31_xh_usize[7] = { -1, -1, -1, -1, -1, -1, -1 };
++int v31_xr_err[7] = { -999, -999, -999, -999, -999, -999, -999 };
++int v31_xr_len[7] = { -1, -1, -1, -1, -1, -1, -1 };
++unsigned int v31_xr_u32[7];
++int v31_mflag[7] = { -1, -1, -1, -1, -1, -1, -1 };
 +
 +void v19_record_blob_fail(struct vnode *vp, int err, int stage);
 +void
@@ -486,6 +528,32 @@ index 7ade2c6..83749f3 100644
 +			    v27_err[6], v27_type[6], v27_size[6], v27_alloc[6], v27_flags[6], v27_vflag[6], v27_mroot[6], v27_rd_err[6], v27_rd_resid[6], v27_rd_u32[6], v27_de_err[6], v27_de_sz[6], v27_rf_err[6], v27_rf_sz[6],
 +			    v27b_err, v27b_type, v27b_size, v27b_alloc, v27b_flags, v27b_vflag, v27b_mroot, v27b_rd_err, v27b_rd_resid, v27b_u32, v27b_de_err, v27b_de_sz, v27b_rf_err, v27b_rf_sz);
 +		}
++	{
++		extern int v31_xh_err[7], v31_xh_len[7], v31_xh_magic[7], v31_xh_type[7];
++		extern long long v31_xh_usize[7];
++		extern int v31_xr_err[7], v31_xr_len[7], v31_mflag[7];
++		extern unsigned int v31_xr_u32[7];
++		extern void v31_decmp_summary(char *buf, size_t len);
++		char v31_hbuf[192];
++		size_t v31_n = strlen(buf);
++		if (v31_n < len) {
++			snprintf(buf + v31_n, len - v31_n,
++			    " E:%d/%d/%x/%d/%llx/%d/%d/%x;%d/%d/%x/%d/%llx/%d/%d/%x;%d/%d/%x/%d/%llx/%d/%d/%x;%d/%d/%x/%d/%llx/%d/%d/%x;%d/%d/%x/%d/%llx/%d/%d/%x;%d/%d/%x/%d/%llx/%d/%d/%x;%d/%d/%x/%d/%llx/%d/%d/%x M:%x/%x/%x/%x/%x/%x/%x",
++			    v31_xh_err[0], v31_xh_len[0], v31_xh_magic[0], v31_xh_type[0], (unsigned long long)v31_xh_usize[0], v31_xr_err[0], v31_xr_len[0], v31_xr_u32[0],
++			    v31_xh_err[1], v31_xh_len[1], v31_xh_magic[1], v31_xh_type[1], (unsigned long long)v31_xh_usize[1], v31_xr_err[1], v31_xr_len[1], v31_xr_u32[1],
++			    v31_xh_err[2], v31_xh_len[2], v31_xh_magic[2], v31_xh_type[2], (unsigned long long)v31_xh_usize[2], v31_xr_err[2], v31_xr_len[2], v31_xr_u32[2],
++			    v31_xh_err[3], v31_xh_len[3], v31_xh_magic[3], v31_xh_type[3], (unsigned long long)v31_xh_usize[3], v31_xr_err[3], v31_xr_len[3], v31_xr_u32[3],
++			    v31_xh_err[4], v31_xh_len[4], v31_xh_magic[4], v31_xh_type[4], (unsigned long long)v31_xh_usize[4], v31_xr_err[4], v31_xr_len[4], v31_xr_u32[4],
++			    v31_xh_err[5], v31_xh_len[5], v31_xh_magic[5], v31_xh_type[5], (unsigned long long)v31_xh_usize[5], v31_xr_err[5], v31_xr_len[5], v31_xr_u32[5],
++			    v31_xh_err[6], v31_xh_len[6], v31_xh_magic[6], v31_xh_type[6], (unsigned long long)v31_xh_usize[6], v31_xr_err[6], v31_xr_len[6], v31_xr_u32[6],
++			    v31_mflag[0], v31_mflag[1], v31_mflag[2], v31_mflag[3], v31_mflag[4], v31_mflag[5], v31_mflag[6]);
++		}
++		v31_decmp_summary(v31_hbuf, sizeof(v31_hbuf));
++		v31_n = strlen(buf);
++		if (v31_n < len) {
++			snprintf(buf + v31_n, len - v31_n, " H:%s", v31_hbuf);
++		}
++	}
 +	}
 +}
 +
@@ -1206,3 +1274,334 @@ index 8ab165e..9bd5239 100644
  	if (error) {
  		ref_failed = TRUE;
  		goto bad;
+diff --git a/bsd/kern/decmpfs.c b/bsd/kern/decmpfs.c
+--- a/bsd/kern/decmpfs.c
++++ b/bsd/kern/decmpfs.c
+@@ -164,6 +164,48 @@
+ static int decompress_channel; /* channel used by decompress_file to wake up waiters */
+ 
+ vfs_context_t decmpfs_ctx;
++
++/* v31 decmpfs stage probe (diagnostic only) */
++static int v31_fc_calls, v31_fc_res = -1, v31_fc_loc = -1, v31_fc_gerr = -1, v31_fc_type = -1;
++static int v31_pi_calls, v31_pi_ok, v31_pi_err = -1, v31_pi_stage = -1, v31_pi_type = -1;
++static int v31_rc_calls, v31_rc_ok, v31_rc_err = -1, v31_rc_stage = -1, v31_rc_type = -1;
++static int v31_ft_calls, v31_ft_err = -1, v31_ft_type = -1, v31_ft_bytes = -1;
++static int v31_unreg_type = -1;
++static char v31_unreg_name[24];
++
++static int
++v31_cache_vnode(vnode_t vp)
++{
++	return vp != NULLVP && vp->v_name != NULL &&
++	    strncmp(vp->v_name, "dyld_shared_cache", 17) == 0;
++}
++
++static void
++v31_mark_unreg(vnode_t vp, uint32_t type)
++{
++	if (v31_unreg_type < 0 && v31_cache_vnode(vp)) {
++		v31_unreg_type = (int)type;
++		snprintf(v31_unreg_name, sizeof(v31_unreg_name), "%s", vp->v_name);
++	}
++}
++
++void v31_decmp_summary(char *buf, size_t len);
++
++void
++v31_decmp_summary(char *buf, size_t len)
++{
++	int r4 = (decompressors[4] != NULL) ? 1 : 0;
++	int r14 = (decompressors[14] != NULL) ? 1 : 0;
++	int r16 = (decompressors[16] != NULL) ? 1 : 0;
++
++	snprintf(buf, len, "F%d/%d/%d/%d/%d P%d/%d/%d/s%d/t%d R%d/%d/%d/s%d/t%d T%d/e%d/t%d/b%d G%d/%d/%d U%d:%s",
++	    v31_fc_calls, v31_fc_res, v31_fc_loc, v31_fc_gerr, v31_fc_type,
++	    v31_pi_calls, v31_pi_ok, v31_pi_err, v31_pi_stage, v31_pi_type,
++	    v31_rc_calls, v31_rc_ok, v31_rc_err, v31_rc_stage, v31_rc_type,
++	    v31_ft_calls, v31_ft_err, v31_ft_type, v31_ft_bytes,
++	    r4, r14, r16,
++	    v31_unreg_type, v31_unreg_type >= 0 ? v31_unreg_name : "-");
++}
+ 
+ #pragma mark --- decmp_get_func ---
+ 
+@@ -210,9 +252,10 @@
+ 	 *  and will return with the lock held
+ 	 */
+ 
+-	if (type >= CMP_MAX) {
+-		return NULL;
+-	}
++	if (type >= CMP_MAX) {
++		v31_mark_unreg(vp, type);
++		return NULL;
++	}
+ 
+ 	if (decompressors[type] != NULL) {
+ 		// the compressor has already registered but the function might be null
+@@ -245,17 +288,19 @@
+ 			lck_rw_lock_shared(&decompressorsLock);
+ 		}
+ 		// IOKit says the kext is loaded, so it should be registered too!
+-		if (decompressors[type] == NULL) {
+-			ErrorLogWithPath("we found %s, but the type still isn't registered\n", providesName);
+-			return NULL;
+-		}
+-		// it's now registered, so let's return the function
+-		return _func_from_offset(type, offset, discriminator);
+-	}
+-
+-	// the compressor hasn't registered, so it never will unless someone manually kextloads it
+-	ErrorLogWithPath("tried to access a compressed file of unregistered type %d\n", type);
+-	return NULL;
++		if (decompressors[type] == NULL) {
++			ErrorLogWithPath("we found %s, but the type still isn't registered\n", providesName);
++			v31_mark_unreg(vp, type);
++			return NULL;
++		}
++		// it's now registered, so let's return the function
++		return _func_from_offset(type, offset, discriminator);
++	}
++
++	// the compressor hasn't registered, so it never will unless someone manually kextloads it
++	ErrorLogWithPath("tried to access a compressed file of unregistered type %d\n", type);
++	v31_mark_unreg(vp, type);
++	return NULL;
+ }
+ 
+ #define decmp_get_func(vp, type, func) (typeof(decompressors[0]->func))_decmp_get_func(vp, type, offsetof_func(func), ptrauth_function_pointer_type_discriminator(typeof(decompressors[0]->func)))
+@@ -797,6 +842,10 @@
+ 	if (is_mounted) {
+ 		is_local_fs = ((mp->mnt_flag & MNT_LOCAL));
+ 	}
++	if (v31_cache_vnode(vp)) {
++		v31_fc_calls++;
++		v31_fc_loc = is_local_fs ? 1 : 0;
++	}
+ 	/*
+ 	 * Trace the following parameters on entry with event-id 0x03120014.
+ 	 *
+@@ -862,8 +911,15 @@
+ 	/* UF_COMPRESSED isn't on, so the file isn't compressed */
+ 	ret = FILE_IS_NOT_COMPRESSED;
+ 
+-done:
+-	if (((ret == FILE_IS_COMPRESSED) || saveInvalid) && hdr) {
++done:
++	if (v31_cache_vnode(vp) && v31_fc_res < 0) {
++		v31_fc_res = (ret == FILE_IS_COMPRESSED || ret == FILE_IS_CONVERTING) ? 1 : 0;
++		v31_fc_gerr = error;
++		if (hdr != NULL) {
++			v31_fc_type = (int)hdr->compression_type;
++		}
++	}
++	if (((ret == FILE_IS_COMPRESSED) || saveInvalid) && hdr) {
+ 		/*
+ 		 *  cache the uncompressed size away in the cnode
+ 		 */
+@@ -1173,6 +1229,7 @@
+ 	/* get the uncompressed bytes for the specified region of vp by calling out to the registered compressor */
+ 
+ 	int err          = 0;
++	int v31_ft_log   = v31_cache_vnode(vp);
+ 
+ 	*bytes_read = 0;
+ 
+@@ -1211,9 +1268,19 @@
+ 	    hdr->compression_type, (int)offset, (int)size);
+ 	lck_rw_lock_shared(&decompressorsLock);
+ 	decmpfs_fetch_uncompressed_data_func fetch = decmp_get_func(vp, hdr->compression_type, fetch);
+-	if (fetch) {
+-		err = fetch(vp, decmpfs_ctx, hdr, offset, size, nvec, vec, bytes_read);
+-		lck_rw_unlock_shared(&decompressorsLock);
++	if (fetch) {
++		err = fetch(vp, decmpfs_ctx, hdr, offset, size, nvec, vec, bytes_read);
++		lck_rw_unlock_shared(&decompressorsLock);
++		if (v31_ft_log) {
++			v31_ft_calls++;
++			if (v31_ft_type < 0) {
++				v31_ft_type = (int)hdr->compression_type;
++			}
++			if (err != 0 && v31_ft_err < 0) {
++				v31_ft_err = err;
++				v31_ft_bytes = (int)*bytes_read;
++			}
++		}
+ 		if (err == 0) {
+ 			uint64_t decompression_flags = decmpfs_cnode_get_decompression_flags(cp);
+ 			if (decompression_flags & DECMPFS_FLAGS_FORCE_FLUSH_ON_DECOMPRESS) {
+@@ -1228,11 +1295,21 @@
+ 		} else {
+ 			decmpfs_ktriage_record(KTRIAGE_DECMPFS_FETCH_CALLBACK_FAILED, err);
+ 		}
+-	} else {
+-		decmpfs_ktriage_record(KTRIAGE_DECMPFS_COMPRESSOR_NOT_REGISTERED, hdr->compression_type);
+-		err = ENOTSUP;
+-		lck_rw_unlock_shared(&decompressorsLock);
+-	}
++	} else {
++		decmpfs_ktriage_record(KTRIAGE_DECMPFS_COMPRESSOR_NOT_REGISTERED, hdr->compression_type);
++		err = ENOTSUP;
++		lck_rw_unlock_shared(&decompressorsLock);
++		if (v31_ft_log) {
++			v31_ft_calls++;
++			if (v31_ft_type < 0) {
++				v31_ft_type = (int)hdr->compression_type;
++			}
++			if (v31_ft_err < 0) {
++				v31_ft_err = err;
++				v31_ft_bytes = 0;
++			}
++		}
++	}
+ 	/*
+ 	 * Trace the following parameters on return with event-id 0x03120008.
+ 	 *
+@@ -1300,6 +1377,7 @@
+ 	int  num_valid_pages         = 0;
+ 	int  num_invalid_pages       = 0;
+ 	bool file_tail_page_valid    = false;
++	int v31_log                  = v31_cache_vnode(vp);
+ 
+ 	if (!decmpfs_trylock_compressed_data(cp, 0)) {
+ 		return EAGAIN;
+@@ -1623,6 +1701,18 @@
+ 	}
+ 
+ out:
++	if (v31_log) {
++		v31_pi_calls++;
++		if (err == 0) {
++			v31_pi_ok++;
++		} else if (v31_pi_err < 0) {
++			v31_pi_err = err;
++			v31_pi_stage = (hdr == NULL) ? 1 : (err == ENOTSUP) ? 2 : (err == EINVAL) ? 3 : (err == ENOSPC) ? 5 : 6;
++		}
++		if (hdr != NULL) {
++			v31_pi_type = (int)hdr->compression_type;
++		}
++	}
+ 	if (data) {
+ 		ubc_upl_unmap(pl);
+ 	}
+@@ -1673,6 +1763,8 @@
+ 	size_t verify_block_size     = 0;
+ 	size_t alignment_size        = PAGE_SIZE;
+ 	int cmpdata_locked           = 0;
++	int v31_log                  = v31_cache_vnode(vp);
++	int v31_stage                = 0;
+ 
+ 	decmpfs_lock_compressed_data(cp, 0); cmpdata_locked = 1;
+ 
+@@ -1707,14 +1799,16 @@
+ 		goto out;
+ 	}
+ 
+-	err = decmpfs_fetch_compressed_header(vp, cp, &hdr, 0, &alloc_size);
+-	if (err != 0) {
+-		goto out;
+-	}
+-	if (!compression_type_valid(vp, hdr)) {
+-		err = ENOTSUP;
+-		goto out;
+-	}
++	err = decmpfs_fetch_compressed_header(vp, cp, &hdr, 0, &alloc_size);
++	if (err != 0) {
++		v31_stage = 1;
++		goto out;
++	}
++	if (!compression_type_valid(vp, hdr)) {
++		v31_stage = 2;
++		err = ENOTSUP;
++		goto out;
++	}
+ 
+ 	uplPos = uioPos;
+ 	uplSize = uioRemaining;
+@@ -1799,29 +1893,31 @@
+ 		upl_mark_decmp(upl);
+ #endif /* CONFIG_IOSCHED */
+ 
+-		/* map the upl */
+-		kr = ubc_upl_map(upl, (vm_offset_t*)&data);
+-		if (kr != KERN_SUCCESS) {
+-			commit_upl(upl, 0, curUplSize, UPL_ABORT_FREE_ON_EMPTY, 1);
+-#if 0
+-			char *path = zalloc(ZV_NAMEI);
+-			panic("%s: decmpfs_read_compressed: ubc_upl_map error %d", vnpath(vp, path, PATH_MAX), (int)kr);
+-			zfree(ZV_NAMEI, path);
+-#else /* 0 */
+-			ErrorLogWithPath("ubc_upl_map kr=0x%x\n", (int)kr);
+-#endif /* 0 */
+-			err = EINVAL;
+-			goto out;
+-		}
+-
+-		/* make sure the map succeeded */
+-		if (!data) {
+-			commit_upl(upl, 0, curUplSize, UPL_ABORT_FREE_ON_EMPTY, 1);
+-
+-			ErrorLogWithPath("ubc_upl_map mapped null\n");
+-			err = EINVAL;
+-			goto out;
+-		}
++		/* map the upl */
++		kr = ubc_upl_map(upl, (vm_offset_t*)&data);
++		if (kr != KERN_SUCCESS) {
++			commit_upl(upl, 0, curUplSize, UPL_ABORT_FREE_ON_EMPTY, 1);
++#if 0
++			char *path = zalloc(ZV_NAMEI);
++			panic("%s: decmpfs_read_compressed: ubc_upl_map error %d", vnpath(vp, path, PATH_MAX), (int)kr);
++			zfree(ZV_NAMEI, path);
++#else /* 0 */
++			ErrorLogWithPath("ubc_upl_map kr=0x%x\n", (int)kr);
++#endif /* 0 */
++			err = EINVAL;
++			v31_stage = 3;
++			goto out;
++		}
++
++		/* make sure the map succeeded */
++		if (!data) {
++			commit_upl(upl, 0, curUplSize, UPL_ABORT_FREE_ON_EMPTY, 1);
++
++			ErrorLogWithPath("ubc_upl_map mapped null\n");
++			err = EINVAL;
++			v31_stage = 3;
++			goto out;
++		}
+ 
+ 		/* fetch uncompressed data into the mapped upl */
+ 		decmpfs_vector vec;
+@@ -1828,8 +1924,9 @@
+ decompress:
+ 		vec = (decmpfs_vector){ .buf = data, .size = curUplSize };
+ 		err = decmpfs_fetch_uncompressed_data(vp, cp, hdr, curUplPos, curUplSize, 1, &vec, &did_read);
+-		if (err) {
+-			ErrorLogWithPath("decmpfs_fetch_uncompressed_data err %d\n", err);
++		if (err) {
++			ErrorLogWithPath("decmpfs_fetch_uncompressed_data err %d\n", err);
++			v31_stage = 4;
+ 
+ 			/* maybe the file is converting to decompressed */
+ 			int cmp_state = decmpfs_fast_get_state(cp);
+@@ -1914,6 +2011,18 @@
+ 	}
+ 
+ out:
++	if (v31_log) {
++		v31_rc_calls++;
++		if (err == 0) {
++			v31_rc_ok++;
++		} else if (v31_rc_err < 0) {
++			v31_rc_err = err;
++			v31_rc_stage = v31_stage;
++		}
++		if (hdr != NULL) {
++			v31_rc_type = (int)hdr->compression_type;
++		}
++	}
+ 
+ 	if (hdr != NULL) {
+ 		kfree_data(hdr, alloc_size);
