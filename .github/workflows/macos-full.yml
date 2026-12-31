@@ -151,6 +151,7 @@ jobs:
           fi
           echo "fdtput/fdtget missing; attempting Homebrew dtc repair"
           if command -v brew >/dev/null 2>&1; then
+            brew install m4 || true
             brew reinstall dtc || brew install dtc || true
             DTC_PREFIX="$(brew --prefix dtc 2>/dev/null || true)"
             if [ -n "$DTC_PREFIX" ] && [ -x "$DTC_PREFIX/bin/fdtput" ]; then
