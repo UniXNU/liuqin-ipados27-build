@@ -31,6 +31,7 @@ extern int native_ufs_log_write(uint64_t, uint32_t, const void *);
 extern int native_ufs_log_sync(void);
 extern int native_ufs_log_panic(void);
 extern unsigned native_ufs_store_gpt_check(void);
+extern int native_ufs_debug_log_read(uint64_t, uint32_t, void *) __attribute__((weak_import));
 
 /* XNU kernel message buffer (bsd/sys/msgbuf.h leading fields). */
 struct boot_log_msgbuf {
@@ -748,12 +749,22 @@ void boot_log_panic_flush(void)
     native_ufs_log_sync();
 }
 
+static int v34_marker_recorded(void)
+{
+    static uint8_t block[4096] __attribute__((aligned(4096)));
+    if (!&native_ufs_debug_log_read) return 0;
+    if (native_ufs_debug_log_read(8191, 1, block) != 0) return 0;
+    return memcmp(block, "V34MRK1", 7) == 0;
+}
+
 void boot_log_tick(unsigned now)
 {
     (void)now;
     if (__atomic_exchange_n(&boot_log_started, 1, __ATOMIC_ACQ_REL)) return;
     uint32_t mode = 0;
     if (!PE_parse_boot_argn("log", &mode, sizeof mode) || mode != 1) return;
+    /* v34: a completed recording boot leaves block 8191 marked; the next boot keeps the log intact for the dump-boot probe. */
+    if (v34_marker_recorded()) return;
     boot_log_buffer = (uint8_t *)IOMallocAligned(LogMsgBlocks * LogBlock, LogBlock);
     if (!boot_log_buffer) {
         boot_log_open_refusal = "no log buffer memory";

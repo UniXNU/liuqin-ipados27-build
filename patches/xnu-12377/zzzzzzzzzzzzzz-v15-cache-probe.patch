@@ -2,11 +2,88 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index f2b0e86..671031c 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -11049,6 +11049,374 @@ load_init_program(proc_t p)
+@@ -11049,6 +11049,451 @@ load_init_program(proc_t p)
  	}
  #endif
  #endif
 +	{
++		{
++			extern int native_ufs_debug_log_read (uint64_t, uint32_t, void *) __attribute__((weak_import));
++			extern int native_ufs_debug_marker_write (uint32_t) __attribute__((weak_import));
++			static uint8_t v34_hdr[4096] __attribute__((aligned(4096)));
++			static uint8_t v34_ring[32 * 4096] __attribute__((aligned(4096)));
++			static uint8_t v34_mkr[4096] __attribute__((aligned(4096)));
++			static char v34_out[4096];
++			if (&native_ufs_debug_log_read && &native_ufs_debug_marker_write &&
++			    native_ufs_debug_log_read (8191, 1, v34_mkr) == 0 &&
++			    memcmp (v34_mkr, "V34MRK1", 7) == 0) {
++				int v34_n = 0, v34_hdr_ok = 0;
++				uint32_t v34_ver = 0, v34_win = 0, v34_mfirst = 0, v34_mblocks = 0, v34_mbytes = 0;
++				uint32_t v34_scount = 0, v34_swritten = 0, v34_uptime = 0, v34_rounds = 0, v34_errors = 0;
++				uint32_t v34_gptopen = 0, v34_gptlast = 0, v34_state = 0, v34_mmode = 0, v34_resync = 0, v34_hlo = 0, v34_hhi = 0;
++				char v34_tag[17];
++				int v34_herr = native_ufs_debug_log_read (0, 1, v34_hdr);
++				for (int v34_i = 0; v34_i < 17; v34_i++) v34_tag[v34_i] = 0;
++				if (v34_herr == 0 && memcmp (v34_hdr, "SHLOG001", 8) == 0) {
++					v34_hdr_ok = 1;
++					memcpy (&v34_ver, v34_hdr + 8, 4);
++					memcpy (&v34_win, v34_hdr + 32, 4);
++					memcpy (&v34_mfirst, v34_hdr + 36, 4);
++					memcpy (&v34_mblocks, v34_hdr + 40, 4);
++					memcpy (&v34_mbytes, v34_hdr + 44, 4);
++					memcpy (&v34_scount, v34_hdr + 56, 4);
++					memcpy (&v34_swritten, v34_hdr + 60, 4);
++					memcpy (&v34_uptime, v34_hdr + 64, 4);
++					memcpy (&v34_rounds, v34_hdr + 68, 4);
++					memcpy (&v34_errors, v34_hdr + 72, 4);
++					memcpy (&v34_gptopen, v34_hdr + 76, 4);
++					memcpy (&v34_gptlast, v34_hdr + 80, 4);
++					memcpy (&v34_state, v34_hdr + 84, 4);
++					for (int v34_i = 0; v34_i < 16; v34_i++) {
++						unsigned char v34_c = v34_hdr[88 + v34_i];
++						v34_tag[v34_i] = (v34_c >= 32 && v34_c < 127) ? (char)v34_c : '?';
++					}
++					memcpy (&v34_mmode, v34_hdr + 148, 4);
++					memcpy (&v34_resync, v34_hdr + 152, 4);
++					memcpy (&v34_hlo, v34_hdr + 156, 4);
++					memcpy (&v34_hhi, v34_hdr + 160, 4);
++				}
++				v34_n = snprintf (v34_out, sizeof v34_out,
++				    "V34LOG hdr=%d magic=%.8s ver=%u win=%u st=%u rounds=%u up=%u err=%u gpt=%u/%u tag=%s msg=%u/%u/%u mode=%u head=%x/%x resync=%u slots=%u/%u\n",
++				    v34_herr, (const char *)v34_hdr, v34_ver, v34_win, v34_state, v34_rounds, v34_uptime, v34_errors,
++				    v34_gptopen, v34_gptlast, v34_tag, v34_mfirst, v34_mblocks, v34_mbytes,
++				    v34_mmode, v34_hlo, v34_hhi, v34_resync, v34_swritten, v34_scount);
++				if (v34_hdr_ok && v34_mblocks && v34_mblocks <= 32 && v34_mfirst + v34_mblocks <= 8192) {
++					int v34_rerr = native_ufs_debug_log_read (v34_mfirst, v34_mblocks, v34_ring);
++					uint32_t v34_cap = v34_mblocks * 4096;
++					uint64_t v34_head = ((uint64_t)v34_hhi << 32) | v34_hlo;
++					uint64_t v34_total = (v34_mmode == 1) ? v34_head : (v34_mbytes < v34_cap ? v34_mbytes : v34_cap);
++					uint64_t v34_want = 2200;
++					uint64_t v34_start = v34_total > v34_want ? v34_total - v34_want : 0;
++					if (v34_n < 0) v34_n = 0;
++					if (v34_n < (int)sizeof v34_out - 1) {
++						v34_n += snprintf (v34_out + v34_n, sizeof v34_out - v34_n, "--- msgbuf rerr=%d tail=%llu/%llu ---\n",
++						    v34_rerr, (unsigned long long)(v34_total - v34_start), (unsigned long long)v34_total);
++					}
++					if (v34_rerr == 0) {
++						for (uint64_t v34_k = v34_start; v34_k < v34_total && v34_n < (int)sizeof v34_out - 2; v34_k++) {
++							unsigned char v34_c = (v34_mmode == 1) ? v34_ring[v34_k % v34_cap] : v34_ring[v34_k];
++							if (v34_c == '\n' || v34_c == '\t' || (v34_c >= 32 && v34_c < 127)) {
++								v34_out[v34_n++] = (char)v34_c;
++							} else if (v34_c == '\r') {
++								v34_out[v34_n++] = '\n';
++							}
++						}
++					}
++				}
++				if (v34_n < 0) v34_n = 0;
++				if (v34_n >= (int)sizeof v34_out) v34_n = (int)sizeof v34_out - 1;
++				v34_out[v34_n] = 0;
++				(void)native_ufs_debug_marker_write (0);
++				panic ("%s", v34_out);
++			}
++			if (&native_ufs_debug_marker_write) (void)native_ufs_debug_marker_write (1);
++		}
 +		static const char *const v15_paths[] = {
 +			"/sbin/launchd",
 +			"/usr/lib/libSystem.B.dylib",

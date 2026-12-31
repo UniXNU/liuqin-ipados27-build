@@ -3454,3 +3454,36 @@ extern "C" int native_ufs_debug_geo (const char *window, uint64_t *out)
   }
   return -1000;
 }
+
+// v34 diagnostic log dump/control: read any block inside the 32 MiB log window without opening it for writing,
+// and write a one-block marker in the otherwise unused tail block (index 8191) of that window.
+extern "C" int native_ufs_debug_log_read (uint64_t rel, uint32_t blocks, void *dst)
+{
+  if (!gStoreGeometry.valid || !gHost.ready || !dst || !blocks) return -1000;
+  if (rel >= kLogReserveBlocks || blocks > kLogReserveBlocks - rel) return -1001;
+  if (hostRead4k (0, gStoreGeometry.last + 1 - kLogReserveBlocks + rel, blocks, dst) != kIOReturnSuccess) return -1002;
+  return 0;
+}
+
+extern "C" int native_ufs_debug_marker_write (uint32_t state)
+{
+  if (!gStoreGeometry.valid || !gHost.ready) return -1000;
+  if (!gLogRegionBlocks) {
+    uint64_t partition = gStoreGeometry.last - gStoreGeometry.first + 1;
+    uint64_t imageBlocks = (gStoreGeometry.imageBytes + 4095) / 4096;
+    if (reserveBlocks () < kLogReserveBlocks + kExportBlocks) return -1001;
+    if (partition - reserveBlocks () < imageBlocks + 1024) return -1002;
+    uint64_t first = gStoreGeometry.last + 1 - kLogReserveBlocks;
+    if (!hostLogOpen (first - kExportBlocks, kExportBlocks + kLogReserveBlocks)) return -1003;
+    gLogRegionFirst = first;
+    gLogRegionBlocks = kLogReserveBlocks;
+  }
+  static uint8_t block[4096] __attribute__((aligned(4096)));
+  memset (block, 0, sizeof block);
+  memcpy (block, "V34MRK", 6);
+  block[6] = state ? '1' : '0';
+  block[7] = 0;
+  block[8] = state ? 1 : 0;
+  if (!native_ufs_log_write (kLogReserveBlocks - 1, 1, block)) return -1004;
+  return native_ufs_log_sync () ? 0 : -1005;
+}
