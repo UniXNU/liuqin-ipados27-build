@@ -1987,10 +1987,13 @@ extern "C" int native_ufs_log_open (uint64_t *firstLba, uint64_t *blocks, const 
   int ok = 0;
   if (!logMode ()) reason = "off";
   else if (!gStoreGeometry.valid || !gHost.ready) reason = "no root layout";
-  else if (gLogRegionBlocks) reason = "already open";
-  else {
-    uint64_t partition = gStoreGeometry.last - gStoreGeometry.first + 1;
-    uint64_t imageBlocks = (gStoreGeometry.imageBytes + 4095) / 4096;
+  else if (gLogRegionBlocks) {
+    /* v35: BootLog may clear the v34 dump marker first, which opens the same log window. */
+    if (firstLba) *firstLba = gLogRegionFirst;
+    if (blocks) *blocks = gLogRegionBlocks;
+    ok = 1;
+  } else {
+    uint64_t partition = gStoreGeometry.last - gStoreGeometry.first + 1;    uint64_t imageBlocks = (gStoreGeometry.imageBytes + 4095) / 4096;
     if (reserveBlocks () < kLogReserveBlocks + kExportBlocks) reason = "reserve too small for the log";
     else if (partition - reserveBlocks () < imageBlocks + 1024) reason = "overlaps the root image";
     else {
