@@ -764,7 +764,12 @@ void boot_log_tick(unsigned now)
     uint32_t mode = 0;
     if (!PE_parse_boot_argn("log", &mode, sizeof mode) || mode != 1) return;
     /* v34: a completed recording boot leaves block 8191 marked; the next boot keeps the log intact for the dump-boot probe. */
-    if (v34_marker_recorded()) return;
+    if (v34_marker_recorded()) {
+        /* Tell SourceStorage's boot_log_check that no writer is expected on this dump boot. */
+        boot_log_state = 4;
+        boot_log_rounds = 1;
+        return;
+    }
     boot_log_buffer = (uint8_t *)IOMallocAligned(LogMsgBlocks * LogBlock, LogBlock);
     if (!boot_log_buffer) {
         boot_log_open_refusal = "no log buffer memory";
