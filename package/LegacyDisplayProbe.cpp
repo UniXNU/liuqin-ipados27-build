@@ -559,6 +559,30 @@ extern "C" int boot_kthread_report_nth(const char *prefix, unsigned nth, char *n
 // [0] the latest busy set, [1..3] matching threads that are not idle, for the diagnostic page (BootLog.c).
 extern "C" {char native_iokit_busy_text[4][192];}
 namespace {
+// Persistent Data store and direct-disk counters, printed with the 10 s busy report so a stalled boot still shows whether the store
+// window opened, whether reads progress, and what the first failure was (NativeUfs.cpp, NativeRamBlock.cpp).
+extern "C" volatile uint32_t native_ufs_store_diag[20];
+extern "C" volatile uint64_t native_ufs_store_rd_ops, native_ufs_store_rd_ticks, native_ufs_store_wr_ops, native_ufs_store_wr_ticks,
+                               native_ufs_store_sync_ops, native_ufs_store_sync_ticks;
+extern "C" volatile uint32_t native_data_persist_state, native_data_persist_header, native_data_write_back;
+extern "C" volatile uint64_t native_data_persist_errors, native_data_persist_loaded, native_data_persist_writes,
+                               native_data_persist_present, native_data_persist_first_lba;
+extern "C" volatile uint64_t native_data_io_reads, native_data_io_read_bytes, native_data_io_writes, native_data_io_write_bytes,
+                               native_data_io_gate_ticks, native_data_io_max_ticks;
+void logStoreDiag(unsigned round) {
+    const volatile uint32_t *d = native_ufs_store_diag;
+    IOLog("liuqin pstore: t=%us st=%u hdr=%u wb=%u open=%u zc=%u blk=%u da=%llu/%llu err=%llu loaded=%llu wr=%llu | rd=%llu ok=%u fail=%u wrf=%u\n",
+          round * 10, native_data_persist_state, native_data_persist_header, native_data_write_back, d[16], d[9], d[10],
+          (unsigned long long)native_data_persist_first_lba, (unsigned long long)native_data_persist_loaded,
+          (unsigned long long)native_data_persist_errors, (unsigned long long)native_data_persist_writes,
+          (unsigned long long)native_data_persist_present, (unsigned long long)native_ufs_store_rd_ops,
+          d[0], d[1], d[3]);
+    IOLog("liuqin store: bad rel=%u ask=%u chunk=%u st=0x%x fl=0x%x | rd=%u/%u | wlast=%u/%u fua=%u | io r=%llu/%llu w=%llu/%llu g=%llu max=%llu\n",
+          d[5], d[6], d[7], d[4], d[8], d[11], d[12], d[17], d[18], d[19],
+          (unsigned long long)native_data_io_reads, (unsigned long long)native_data_io_read_bytes,
+          (unsigned long long)native_data_io_writes, (unsigned long long)native_data_io_write_bytes,
+          (unsigned long long)native_data_io_gate_ticks, (unsigned long long)native_data_io_max_ticks);
+}
 // IOKit's matching threads, once, when the same busy set has stayed for two rounds: which thread holds a service's matching and where.
 void reportConfigThreads() {
     unsigned kept = 1;
@@ -579,7 +603,7 @@ void busyReport(void *, wait_result_t) {
     char last[400] = "";
     unsigned same = 0;
     bool threadsShown = false;
-    for (unsigned round = 1; round <= 60; ++round) {
+    for (unsigned round = 1; round <= 180; ++round) {
         IOSleep(10000);
         IOService *root = IOService::getServiceRoot();
         const UInt32 busy = root ? root->getBusyState() : 0;
@@ -617,6 +641,7 @@ void busyReport(void *, wait_result_t) {
             threadsShown = true;
             reportConfigThreads();
         }
+        logStoreDiag(round);
         if (round == 2 || round == 4) {
             sheng_cpufreq_poll();
             IOLog("liuqin smp: run=%u typer=0x%x step=%u,%u,%u,%u,%u,%u,%u,%u fail=%u,%u,%u,%u,%u,%u,%u,%u\n",

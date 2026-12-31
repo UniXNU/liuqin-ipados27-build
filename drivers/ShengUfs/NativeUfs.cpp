@@ -1751,6 +1751,12 @@ static unsigned storeMode (void)
 
 extern "C" unsigned native_ufs_store_mode (void) { return storeMode (); }
 
+// Lock-free store diagnostics for the periodic heartbeat line (LegacyDisplayProbe):
+// 0 rd_ok calls, 1 rd_fail calls, 2 wr_ok calls, 3 wr_fail calls, 4..8 last rd failure (status, rel, asked, chunk, flags),
+// 9 zero-copy active, 10 store region blocks, 11..12 last rd success (rel, asked), 13..15 last wr failure (status, rel, flags),
+// 16 open result (0 none, 1 ok, 2 refused), 17..19 last wr success (rel, asked, fua).
+extern "C" volatile uint32_t native_ufs_store_diag[20] = {0};
+
 // Returns 1 and the first absolute 4096-byte LBA of the window, 0 on refusal (reason in *why, may be null).
 extern "C" int native_ufs_store_open (uint64_t blocks, uint64_t *firstLba, const char **why)
 {
@@ -1775,10 +1781,11 @@ extern "C" int native_ufs_store_open (uint64_t blocks, uint64_t *firstLba, const
         gStoreRegionBlocks = blocks;
         if (firstLba) *firstLba = first;
         ok = 1;
-        IOLog ("NATIVE_STORE_OPEN first=%u blocks=%u mode=%u\n", (unsigned)first, (unsigned)blocks, storeMode());
+        native_ufs_store_diag[16] = 1;
       }
     }
   }
+  if (!ok) native_ufs_store_diag[16] = 2;
   if (why) *why = reason;
   return ok;
 }
@@ -1804,7 +1811,6 @@ static void storeAccount (volatile uint64_t *ops, volatile uint64_t *ticks, uint
   }
 }
 
-static volatile uint32_t gStoreDiagReadFail = 0, gStoreDiagReadOk = 0, gStoreDiagWriteFail = 0;
 extern "C" int native_ufs_store_read (uint64_t rel, uint32_t blocks, void *dst)
 {
   if (!gStoreRegionBlocks || !dst || !blocks || rel >= gStoreRegionBlocks || blocks > gStoreRegionBlocks - rel) return 0;
@@ -1816,21 +1822,24 @@ extern "C" int native_ufs_store_read (uint64_t rel, uint32_t blocks, void *dst)
     const IOReturn rr = hostRead4k (0, gStoreRegionFirst + rel, chunk, dst);
     if (rr != kIOReturnSuccess) {
       ok = 0;
-      const uint32_t seq = __atomic_fetch_add (&gStoreDiagReadFail, 1, __ATOMIC_RELAXED);
-      if (seq < 12) IOLog ("NATIVE_STORE_RD_FAIL n=%u rel=%u asked=%u chunk=%u status=0x%x zc=%d ready=%d\n",
-                           seq, (unsigned)rel, asked, chunk, (unsigned)rr, gZeroCopy ? 1 : 0, gHost.ready ? 1 : 0);
-      if (seq == 0 && gZeroCopy) { gZeroCopy = false; IOLog ("NATIVE_STORE_RD_ZC_OFF\n"); }
+      const uint32_t seq = __atomic_fetch_add (&native_ufs_store_diag[1], 1, __ATOMIC_RELAXED);
+      native_ufs_store_diag[4] = static_cast<uint32_t> (rr);
+      native_ufs_store_diag[5] = static_cast<uint32_t> (rel);
+      native_ufs_store_diag[6] = asked;
+      native_ufs_store_diag[7] = chunk;
+      native_ufs_store_diag[8] = (gZeroCopy ? 1u : 0u) | (gHost.ready ? 2u : 0u);
+      if (seq == 0 && gZeroCopy) gZeroCopy = false;
       break;
     }
-    if ((chunk >= 2 || rel >= 3600) && __atomic_fetch_add (&gStoreDiagReadOk, 1, __ATOMIC_RELAXED) < 12) {
-      const uint8_t *p = static_cast<const uint8_t *> (dst);
-      IOLog ("NATIVE_STORE_RD_OK rel=%u asked=%u chunk=%u zc=%d head=%02x%02x%02x%02x%02x%02x%02x%02x\n",
-             (unsigned)rel, asked, chunk, gZeroCopy ? 1 : 0, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
-    }
+    __atomic_fetch_add (&native_ufs_store_diag[0], 1, __ATOMIC_RELAXED);
+    native_ufs_store_diag[11] = static_cast<uint32_t> (rel);
+    native_ufs_store_diag[12] = asked;
     dst = static_cast<uint8_t *> (dst) + chunk * 4096ULL;
     rel += chunk;
     blocks -= chunk;
   }
+  native_ufs_store_diag[9] = gZeroCopy ? 1 : 0;
+  native_ufs_store_diag[10] = static_cast<uint32_t> (gStoreRegionBlocks);
   storeAccount (&native_ufs_store_rd_ops, &native_ufs_store_rd_ticks, t0, 'r', asked);
   return ok;
 }
@@ -1847,11 +1856,16 @@ static int storeWrite (uint64_t rel, uint32_t blocks, const void *src, bool fua)
     const IOReturn wr = hostWrite4k (0, gStoreRegionFirst + rel, chunk, src, fua);
     if (wr != kIOReturnSuccess) {
       ok = 0;
-      const uint32_t seq = __atomic_fetch_add (&gStoreDiagWriteFail, 1, __ATOMIC_RELAXED);
-      if (seq < 8) IOLog ("NATIVE_STORE_WR_FAIL n=%u rel=%u asked=%u chunk=%u fua=%d status=0x%x ready=%d\n",
-                           seq, (unsigned)rel, asked, chunk, fua ? 1 : 0, (unsigned)wr, gHost.ready ? 1 : 0);
+      __atomic_fetch_add (&native_ufs_store_diag[3], 1, __ATOMIC_RELAXED);
+      native_ufs_store_diag[13] = static_cast<uint32_t> (wr);
+      native_ufs_store_diag[14] = static_cast<uint32_t> (rel);
+      native_ufs_store_diag[15] = (fua ? 1u : 0u) | (gZeroCopy ? 2u : 0u) | (gHost.ready ? 4u : 0u);
       break;
     }
+    __atomic_fetch_add (&native_ufs_store_diag[2], 1, __ATOMIC_RELAXED);
+    native_ufs_store_diag[17] = static_cast<uint32_t> (rel);
+    native_ufs_store_diag[18] = asked;
+    native_ufs_store_diag[19] = fua ? 1u : 0u;
     src = static_cast<const uint8_t *> (src) + chunk * 4096ULL;
     rel += chunk;
     blocks -= chunk;
@@ -1878,7 +1892,7 @@ extern "C" int native_ufs_store_sync (void)
   if (storeMode () != 2 || !gStoreRegionBlocks) return 0;
   const uint64_t t0 = mach_absolute_time ();
   const int ok = hostSyncCache () == kIOReturnSuccess;
-  if (!ok) IOLog ("NATIVE_STORE_SYNC_FAIL ready=%d\n", gHost.ready ? 1 : 0);
+  if (!ok) native_ufs_store_diag[15] |= 0x10000u;
   storeAccount (&native_ufs_store_sync_ops, &native_ufs_store_sync_ticks, t0, 's', 0);
   return ok;
 }
