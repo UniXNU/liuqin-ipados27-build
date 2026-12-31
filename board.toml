@@ -152,10 +152,9 @@ kernel_args = [
   # Storage stack: SM8475 ShengUfs source storage world, owner-verified root windows, persistent Data.
   "native-source-storage=1",
   "native-ufs-root=1",
-  # v35: one-shot first boot of the Data volume: data-reset=1 makes NativeRamBlock initialise its
-  # persistent overlay even though the store at the end of userdata holds another seed (Kept -> read-only).
+  # v36: normal boot after v35's one-shot data-reset initialized the persistent overlay.
+  # No data-reset here: overlay.open() must now return Resumed and keep Data writable across reboots.
   "data-persist=2",
-  "data-reset=1",
   "aks=1",
   "aks-sls=3",
   # boot-shims addon (owner apfs_boot_util) + addon staging on Data.
