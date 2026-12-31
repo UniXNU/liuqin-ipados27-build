@@ -529,7 +529,7 @@ index 7ade2c6..83749f3 100644
 +			    v27b_err, v27b_type, v27b_size, v27b_alloc, v27b_flags, v27b_vflag, v27b_mroot, v27b_rd_err, v27b_rd_resid, v27b_u32, v27b_de_err, v27b_de_sz, v27b_rf_err, v27b_rf_sz);
 +		}
 +	{
-+		extern int v31_xh_err[7], v31_xh_len[7], v31_xh_magic[7], v31_xh_type[7];
++		extern int v31_xh_err[7], v31_xh_len[7], v31_xh_type[7]; extern unsigned int v31_xh_magic[7];
 +		extern long long v31_xh_usize[7];
 +		extern int v31_xr_err[7], v31_xr_len[7], v31_mflag[7];
 +		extern unsigned int v31_xr_u32[7];
