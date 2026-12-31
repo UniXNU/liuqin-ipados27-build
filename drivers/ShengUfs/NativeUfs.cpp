@@ -1844,6 +1844,18 @@ extern "C" int native_ufs_store_read (uint64_t rel, uint32_t blocks, void *dst)
   return ok;
 }
 
+// Pipelined store reads used by RamBlock's DirectDisk (struct NativeUfsStoreRun in NativeRamBlock.cpp).
+// An unresolved weak import still has a non-zero stub address in the kernel, so RamBlock's &readv check is true and every long
+// contiguous read of changed pages called that stub, got 0, and became an APFS EIO; provide the real batch entry point here.
+struct NativeUfsStoreRun { uint64_t rel; uint32_t blocks; void *dst; };
+extern "C" int native_ufs_store_readv (const NativeUfsStoreRun *runs, uint32_t count)
+{
+  if (!runs || !count) return 0;
+  for (uint32_t k = 0; k < count; ++k)
+    if (!native_ufs_store_read (runs[k].rel, runs[k].blocks, runs[k].dst)) return 0;
+  return 1;
+}
+
 static int storeWrite (uint64_t rel, uint32_t blocks, const void *src, bool fua)
 {
   if (storeMode () != 2 || !gStoreRegionBlocks || !src || !blocks || rel >= gStoreRegionBlocks ||
