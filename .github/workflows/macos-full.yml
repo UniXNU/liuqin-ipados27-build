@@ -165,11 +165,19 @@ jobs:
             exit 0
           fi
           echo "Homebrew dtc is still incomplete; building dtc 1.7.2 from source"
-          command -v flex || true
-          command -v bison || true
+          M4_PREFIX="$RUNNER_TEMP/m4-1.4.19"
+          if [ ! -x "$M4_PREFIX/bin/m4" ]; then
+            echo "building GNU m4 1.4.19 from source (runner m4 is too old / missing)"
+            rm -rf "$RUNNER_TEMP/m4-build"
+            mkdir -p "$RUNNER_TEMP/m4-build"
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/m4-1.4.19.tar.xz" https://mirrors.kernel.org/gnu/m4/m4-1.4.19.tar.xz
+            tar -xf "$RUNNER_TEMP/m4-1.4.19.tar.xz" -C "$RUNNER_TEMP/m4-build"
+            (cd "$RUNNER_TEMP/m4-build/m4-1.4.19" && ./configure --prefix="$M4_PREFIX" --disable-nls >/dev/null && make -j4 >/dev/null && make install >/dev/null)
+          fi
+          command -v flex || true          command -v bison || true
           # bison needs a real GNU m4; pick one explicitly instead of whatever PATH m4 resolves to.
           M4_BIN=""
-          for c in /Library/Developer/CommandLineTools/usr/bin/m4 /Applications/Xcode*/Contents/Developer/usr/bin/m4 /Applications/Xcode*/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/m4 /usr/bin/gm4 /usr/bin/m4 /usr/local/opt/m4/bin/m4 /opt/homebrew/opt/m4/bin/m4 /usr/local/bin/m4; do
+          for c in "$RUNNER_TEMP/m4-1.4.19/bin/m4" /Library/Developer/CommandLineTools/usr/bin/m4 /Applications/Xcode*/Contents/Developer/usr/bin/m4 /Applications/Xcode*/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/m4 /usr/bin/gm4 /usr/bin/m4 /usr/local/opt/m4/bin/m4 /opt/homebrew/opt/m4/bin/m4 /usr/local/bin/m4; do
             if [ -x "$c" ] && "$c" --version 2>/dev/null | grep -q "GNU M4"; then
               M4_BIN="$c"
               break
