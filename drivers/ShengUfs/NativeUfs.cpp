@@ -2187,6 +2187,8 @@ public:
   IOReturn getWriteCacheState (bool *value) override { *value = false; return kIOReturnSuccess; }
   IOReturn setWriteCacheState (bool) override { return kIOReturnUnsupported; }
   IOReturn doAsyncReadWrite (IOMemoryDescriptor *, UInt64, UInt64, IOStorageAttributes *, IOStorageCompletion *) override;
+  int debugReadWindow (uint64_t offset, void *dst, uint64_t length);
+  int debugReadRaw (uint64_t offset, void *dst, uint64_t length);
 };
 OSDefineMetaClassAndStructors (NativeUfsBlock, IOBlockStorageDevice)
 
@@ -2750,6 +2752,45 @@ IOReturn NativeUfsBlock::doAsyncReadWrite (IOMemoryDescriptor *buffer, UInt64 bl
   return kIOReturnSuccess;
 }
 
+int NativeUfsBlock::debugReadWindow (uint64_t offset, void *dst, uint64_t length)
+{
+  if (!online || !dst || !length || length > 64 || (offset & 4095) || !windowLock ||
+      offset > bytes || length > bytes - offset) return -1001;
+  struct DebugOps {
+    uint8_t *dst;
+    uint64_t keep;
+    void lock () {}
+    void unlock () {}
+    IOReturn read (uint64_t lba, uint32_t blocks, void *out) { return hostRead4k (0, lba, blocks, out); }
+    IOReturn verify (uint64_t, const void *, size_t) { return kIOReturnSuccess; }
+    uint64_t copy (uint64_t at, const void *data, uint64_t len) {
+      if (at < keep) {
+        uint64_t n = keep - at;
+        if (n > len) n = len;
+        memcpy (dst + at, data, static_cast<size_t> (n));
+      }
+      return len;
+    }
+  } ops = { static_cast<uint8_t *> (dst), length };
+  uint8_t *bounce = takeBounce ();
+  UfsWindowResult result = ufsReadWindow (ops, absolute, bytes, offset / 512, 8, bounce);
+  giveBounce (bounce);
+  return result.status == kIOReturnSuccess ? 0 : -1002 - static_cast<int> (result.status & 0xff);
+}
+
+int NativeUfsBlock::debugReadRaw (uint64_t offset, void *dst, uint64_t length)
+{
+  if (!online || !dst || !length || length > 64 || (offset & 4095) || !windowLock ||
+      offset > bytes || length > bytes - offset) return -1011;
+  uint64_t at = absolute + offset;
+  if (at & 4095) return -1012;
+  uint8_t *bounce = takeBounce ();
+  IOReturn result = hostRead4k (0, at / 4096, 8, bounce);
+  if (result == kIOReturnSuccess) memcpy (dst, bounce, static_cast<size_t> (length));
+  giveBounce (bounce);
+  return result == kIOReturnSuccess ? 0 : -1013 - static_cast<int> (result & 0xff);
+}
+
 // One row of command and wait statistics for the board's log. It only reads counters, so any context may call it.
 //   direct, staged    data commands straight to or from the caller's pages, and through the slot's data area with a copy
 //   busy              commands the device answered with BUSY or TASK SET FULL and the driver sent again
@@ -3311,4 +3352,26 @@ void NativeUfs::stop (IOService *provider)
   fCmdDesc.reset ();
   fMap.reset ();
   IOService::stop (provider);
+}
+
+extern "C" int native_ufs_debug_read (const char *window, uint64_t offset, void *dst, uint64_t length)
+{
+  if (!window || !dst) return -1000;
+  for (unsigned i = 0; i < 4; ++i) {
+    NativeUfsBlock *device = gPendingDevice[i];
+    if (device && device->windowLabel () && !strcmp (device->windowLabel (), window))
+      return device->debugReadWindow (offset, dst, length);
+  }
+  return -1000;
+}
+
+extern "C" int native_ufs_debug_raw (const char *window, uint64_t offset, void *dst, uint64_t length)
+{
+  if (!window || !dst) return -1000;
+  for (unsigned i = 0; i < 4; ++i) {
+    NativeUfsBlock *device = gPendingDevice[i];
+    if (device && device->windowLabel () && !strcmp (device->windowLabel (), window))
+      return device->debugReadRaw (offset, dst, length);
+  }
+  return -1000;
 }
