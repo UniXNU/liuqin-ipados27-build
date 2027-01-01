@@ -144,15 +144,17 @@ windows = [{ name = "OS", component = "OS" }]
 
 
 [root]
-# PLACEHOLDER for M3/M4: the APFS OS root image and its owner-signed root policy do not exist yet.
-# Fill os_volume_uuid and os_image_sha256 from the built root image before any payload/root step.
-os_volume_uuid = "00000000-0000-0000-0000-000000000000"
-os_image_sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+# M2 PLACEHOLDER: this is the digest/UUID of the owner-signed 16 KiB all-zero image in
+# scripts/policies/tvos-27.3-24K312 (compile-only, NOT the real tvOS APFS root). It exists so
+# build-sheng-source-storage.py can build the ShengUfs/SourceStorage archive for the M2 kernel
+# candidate. M3 must replace both values and re-sign the policy for the real tvOS 27.3 root image.
+os_volume_uuid = "62241326-E4B5-5090-8F93-7850FF7BBFC9"
+os_image_sha256 = "4fe7b59af6de3b665b67788cc2f99892ab827efae3a467342b3bb4e3bc8e5bfe"
 
 
 [payload.adt]
-# PLACEHOLDER for M3/M4: keep in sync with [root].os_volume_uuid once the root image is sealed.
-root_match_volume_uuid = "00000000-0000-0000-0000-000000000000"
+# M2 PLACEHOLDER: follows the same placeholder root image as [root].os_volume_uuid.
+root_match_volume_uuid = "62241326-E4B5-5090-8F93-7850FF7BBFC9"
 
 
 # Apple sources of the macOS 26.5 release that pairs with xnu-12377.121.6.
