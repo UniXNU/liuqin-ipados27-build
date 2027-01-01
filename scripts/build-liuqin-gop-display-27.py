@@ -33,7 +33,8 @@ OUT.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT / 'kits/XnuPrelink'))
 if PLACEHOLDER_ABI:
     print('WARNING: M2 tvOS 24K312 compile-only placeholder: using iPadOS 27 (24A446) Legacy display/USB/AES ABI fixture; '
-          'original addresses and class layout do not describe the tvOS 27.3 kernelcache. Do not boot this candidate.')
+          'original addresses and class layout do not describe the tvOS 27.3 kernelcache. Original-call adapters are '
+          'emitted as compile-only bti/ret stubs without .original absolute targets. Do not boot this candidate.')
 ABI_FIXTURE_BUILD = '24A446' if PLACEHOLDER_ABI else BUILD
 ABI_PATH = Path(__file__).resolve().with_name(f'legacy-display-{ABI_FIXTURE_BUILD}.json')
 abi = json.loads(ABI_PATH.read_text())
@@ -411,6 +412,10 @@ for name, va in sorted(bindings.items()):
     if name in DATA:
         # Reached through GOT entries: plain pointers that the emitter does not move.
         addresses += f'.globl {name}\n.set {name}, {va:#x}\n'
+    elif PLACEHOLDER_ABI:
+        # M2 compile-only: iPadOS 24A446 addresses are not retained tvOS code; emit a no-op stub
+        # without a foreign .original branch (not boot-valid; M3/M4 replace the ABI fixture).
+        text += f'.globl {name}\n{name}:\n bti c\n ret\n'
     else:
         # The absolute target lives in the other object, so the branch stays a relocation the linker resolves.
         addresses += f'.globl {name}.original\n.set {name}.original, {target}\n'
@@ -671,6 +676,8 @@ hid_text, hid_addresses = '.text\n.p2align 2\n', ''
 for name, va in sorted(hid_bindings.items()):
     if name in HID_DATA:
         hid_addresses += f'.globl {name}\n.set {name}, {va:#x}\n'
+    elif PLACEHOLDER_ABI:
+        hid_text += f'.globl {name}\n{name}:\n bti c\n ret\n'
     else:
         hid_addresses += f'.globl {name}.original\n.set {name}.original, {va:#x}\n'
         hid_text += f'.globl {name}\n{name}:\n bti c\n b {name}.original\n'
@@ -860,6 +867,8 @@ usb_text, usb_addresses = '.text\n.p2align 2\n', ''
 for name, va in sorted(usb_bindings.items()):
     if name in USB_DATA:
         usb_addresses += f'.globl {name}\n.set {name}, {va:#x}\n'
+    elif PLACEHOLDER_ABI:
+        usb_text += f'.globl {name}\n{name}:\n bti c\n ret\n'
     else:
         usb_addresses += f'.globl {name}.original\n.set {name}.original, {va:#x}\n'
         usb_text += f'.globl {name}\n{name}:\n bti c\n b {name}.original\n'
@@ -913,6 +922,8 @@ if aes_abi_path.is_file() and aes_src.is_file():
         va = aes_bindings[name]
         if name.endswith('10gMetaClassE') or name.startswith('__ZTV'):
             aes_addresses += f'.globl {name}\n.set {name}, {va:#x}\n'
+        elif PLACEHOLDER_ABI:
+            aes_text += f'.globl {name}\n{name}:\n bti c\n ret\n'
         else:
             aes_addresses += f'.globl {name}.original\n.set {name}.original, {va:#x}\n'
             aes_text += f'.globl {name}\n{name}:\n bti c\n b {name}.original\n'
