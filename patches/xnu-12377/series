@@ -12,10 +12,12 @@ zzzzzzzzzzz-sheng-edge-matrix.patch
 vmwait-dyld-pager-source-release.patch
 liuqin-appsync-runtime.patch
 sheng-appsync-user-trust.patch
-sheng-wifi-association-event.patch
+# tvos27-m2: superseded by core arch series native-wifi-association-event.patch (same change).
+# sheng-wifi-association-event.patch
 verbose-text-console.patch
 window-memory-excluded-ranges.patch
 payload-radix-root-at-startup.patch
-memwired-booter-size-accounting.patch
+# tvos27-m2: already applied by core arch series memwired-booter-size-accounting.patch.
+# memwired-booter-size-accounting.patch
 platform-error-name-address.patch
 window-outside-memory-adoption.patch
