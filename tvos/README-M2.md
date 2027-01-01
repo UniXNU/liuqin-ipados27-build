@@ -118,6 +118,14 @@ the newer dynamic/multi-layer DPU backend (`NativeDpuBackendOps` / `flipLayers`)
 single-pipe `kVig[2]` patch block is gone. The builder now skips that legacy DPU patch when the
 newer backend is present, while still requiring every anchor for older trees.
 
+## Run #10: legacy DPU patch skipped; newer GopFramebuffer needs queuedAfter helper
+
+Run #10 reached `NativeLegacyDisplay.cpp` compilation with the new multi-layer backend. The
+compile failed only because the newer source calls `queuedAfter(request)` from the generated
+`OriginalLegacyFramebufferABI.h`; the original iPadOS fixture already carries the request queue
+`next` offset (`R['next']`), so the generated ABI header now provides that inline helper using
+that offset (matching the queue helper contract in GopFramebuffer's test FSM).
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
