@@ -147,6 +147,18 @@ and `arm64_platform_sleep_hook`. The overlay extends the non-running comparison-
 `arm64_platform_[a-z0-9_]+_hook` (same intent as device `patches/unixnu/0002`, modernized for the
 current main script). This is a link-only stub for the prelink layout reference, not a runtime hook.
 
+## Run #13: RELEASE reference passes; full kernel link needs weak defaults for newer submodules
+
+Run #13 passed `archive-16-build-fileset-release-reference` (with arm64 platform hook stubs) and
+reached the final full kernel link. The pinned newer `GopFramebuffer`/`RamBlock`/`ArmCpu`/`Adreno740`
+reference 20 optional `weak_import` hooks not provided by this device branch (17 display/backlight/
+standby/vblank/GPU-scheduler hooks, `native_ufs_store_readv`, and the vblank/GPU hooks). arm64e
+cannot leave weak imports undefined in a static kernel link. In the compile-only placeholder path
+the display archive now also carries hidden weak zero defaults for exactly these 20 symbols and
+the build report lists them under `placeholder_weak_stubs`. These are link-only stand-ins, not
+runtime board implementations; M4 must replace them with real implementations or matching device
+drivers before boot qualification.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
