@@ -195,6 +195,17 @@ be dead-stripped/optimized like Apple's kernel; the final-build make invocation 
 by default (`XNU_KERNEL_BUILD_LTO` default `1`, previously hard-coded `BUILD_LTO=0`). This
 affects only the native kernel size; the RELEASE comparison reference already builds with LTO.
 
+## Run #16: LTO bootstrap link needs the iOS deployment target in LTO linker flags
+
+Run #16 (`53119883844`, `unixnu-macos-02`) reached the LTO bootstrap link but failed with
+`ld: building for macOS, but linking in object file built for iOS, file 'nonlto.o'`.
+XNU's default `LDFLAGS_KERNEL_LTO` carries only `-Wl,-mllvm,-inline-threshold=100`; unlike the
+RELEASE reference builder, our final make invocation did not pass the platform deployment
+target into the LTO link, so ld chose a macOS target for the bitcode output. The make invocation
+now passes `LDFLAGS_KERNEL_LTO="$XNU_MIN_VERSION_FLAG=$IOS_VERSION -Wl,-mllvm,-inline-threshold=100"`
+(the same form the reference builder uses). The actual LTO compile and code-size check remain to
+be validated.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
