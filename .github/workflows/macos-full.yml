@@ -1,24 +1,20 @@
-name: csot120 runner probe2
+name: csot120 arm64 probe
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  probe2:
-    runs-on: unixnu
-    timeout-minutes: 10
+  arm:
+    runs-on: [unixnu, ARM64]
+    timeout-minutes: 8
     steps:
-      - name: Probe sudo tools brew rust
+      - name: Probe arm64
         run: |
-          set +e
-          hostname; uname -m; id
+          hostname; uname -m; sw_vers
           if sudo -n true 2>/dev/null; then echo SUDO_OK; else echo SUDO_NO; fi
-          ls -la /opt/homebrew/bin/brew 2>&1
-          /opt/homebrew/bin/brew --version 2>&1 | head -3
+          ls -la /opt/homebrew/bin/brew 2>&1 | head -2
           /opt/homebrew/bin/brew --prefix llvm 2>&1
           /opt/homebrew/bin/brew --prefix lld 2>&1
           ls -la /opt/homebrew/opt/llvm/bin/clang /opt/homebrew/opt/llvm/bin/llvm-objcopy /opt/homebrew/opt/llvm/bin/llvm-lib /opt/homebrew/opt/llvm/bin/llvm-rc /opt/homebrew/opt/llvm/bin/llvm-nm /opt/homebrew/opt/lld/bin/lld-link 2>&1
-          command -v rustc; echo HOME=$HOME; ls -la "$HOME/.cargo/bin" 2>&1 | head
-          rustup show 2>&1 | head -20
-          python3 -c "import sys; print(sys.executable, sys.version)"
+          command -v rustc; command -v python3; python3 -c "import sys; print(sys.executable, sys.version)"
           python3 -c "import fontTools; print(fontTools.__version__)" 2>&1
           df -h /System/Volumes/Data
