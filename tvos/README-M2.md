@@ -411,6 +411,41 @@ the original-branch adapter step; the organization runner run #25 uses the real
 symbol-bearing reference pairing. `python3 -m unittest test_fileset_layout.py` passes
 16/16 tests.
 
+## Run #25: `__NATIVE_DCONST` layout passes; placeholder `.original` adapter targets fail
+
+Run #25 (`53140866924`, job `164558091842`, `unixnu-macos-02`, trigger
+`d74840e2c8c38f5bd6492216ae00e3e592a5de80`) confirmed the new
+`tvos/overlay/kits/XnuPrelink/fileset_layout.py` deployment: matching passed (native
+50,565 functions / 1,489 diversities; second pass 19,864 / 916; kext-facing targets
+named 2,006/2,837 and 2,553/2,837), `Layout` completed without overlap, and
+`place_kernel()` produced the new mappings. The run then failed in
+`emit.rewrite_native_chains()` at `relocate_original_stubs()`:
+
+```
+ValueError: Original target is not retained executable code:
+__ZN11IOHIDDevice10conformsToEjj.original -> 0xfffffff00a20ad34;
+rebuild adapters without native-slide compensation
+```
+
+The 570 absolute `.original` symbols in the run #24/#25 native kernel all come from
+the five compile-only iPadOS 27 (24A446) fixture adapter groups (202
+IOMobileFramebufferLegacy + 10 `native_legacy_*`, 51 IOHIDDevice, 178 AppleUSBXHCI,
+117 AppleUSBXDCI, 12 IOAESAccelerator). Their targets are iPadOS 24A446 collection
+addresses plus the iPadOS slide; in the tvOS 27.3 kernelcache those addresses fall in
+unused holes of root `__TEXT_EXEC`, not in any retained tvOS kext `__TEXT_EXEC`
+segment, so `relocate_original_stubs()` rejects them as required by its safety check.
+This is an expected consequence of the compile-only ABI placeholder, not a layout
+regression.
+
+Run #26 keeps `LIUQIN_ALLOW_IPADOS_ABI_PLACEHOLDER=1` but changes
+`scripts/build-liuqin-gop-display-27.py` in `PLACEHOLDER_ABI` mode: every original-call
+adapter is emitted as a compile-only `bti c; ret` stub and no `.original` absolute
+symbol is defined; data bindings (`gMetaClass`/vtable fixture symbols) are still
+emitted as absolute fixture addresses, so this remains explicitly not boot-valid. The
+report continues to record `abi_fixture=24A446`, `abi_fixture_placeholder=True`,
+`abi_valid_for_boot=False`. The real tvOS 27.3 ABI fixture and original addresses
+remain M3/M4 work.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
