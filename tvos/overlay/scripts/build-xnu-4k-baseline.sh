@@ -19,7 +19,8 @@ IOS_VERSION=${UNIXNU_IOS_VERSION:-17.0}
 # iOS-platform kernel with the same memory layout and link address; macosx defines XNU_TARGET_OS_OSX
 # instead of XNU_TARGET_OS_IOS, which gives IOKit classes the padded vtables and aligned containers
 # that macOS kexts are built against and turns on the macOS paths of the kernel. tvos defines
-# XNU_TARGET_OS_TV and uses the tvOS deployment-target flags.
+# XNU_TARGET_OS_TV but also keeps the iOS Mach-O platform/deployment identity: UniXNU's prebuilt
+# archives (libfirehose_kernel.a) and kernel_target.check_object() require iOS-platform objects.
 case "${UNIXNU_XNU_TARGET:-ios}" in
   ios)
     XNU_TARGET_DEFINE=-DXNU_TARGET_OS_IOS
@@ -33,8 +34,8 @@ case "${UNIXNU_XNU_TARGET:-ios}" in
     ;;
   tvos)
     XNU_TARGET_DEFINE=-DXNU_TARGET_OS_TV
-    XNU_MIN_VERSION_FLAG=-mtvos-version-min
-    XNU_LINKER_MIN_FLAG=-Wl,-tvos_version_min
+    XNU_MIN_VERSION_FLAG=-miphoneos-version-min
+    XNU_LINKER_MIN_FLAG=-Wl,-ios_version_min
     ;;
   *) echo 'UNIXNU_XNU_TARGET must be ios, macosx or tvos' >&2; exit 1 ;;
 esac
