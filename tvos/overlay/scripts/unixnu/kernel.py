@@ -318,6 +318,25 @@ def build(ctx, modules):
                 for directory in ('Headers', 'PrivateHeaders')
             ):
                 raise
+    # LTO compile recipes emit LLVM bitcode; the archive builders replay these records with a
+    # strict native arm64e Mach-O object audit. Strip LTO-only flags from the recorded compile
+    # commands so those builders emit ordinary kernel-ABI objects to link into the LTO kernel.
+    stripped = 0
+    for recipe in obj_dir.rglob('*.json'):
+        try:
+            record = json.loads(recipe.read_text().strip().rstrip(','))
+        except (OSError, ValueError):
+            continue
+        arguments = record.get('arguments') if isinstance(record, dict) else None
+        if not isinstance(arguments, list):
+            continue
+        cleaned = [arg for arg in arguments if arg not in ('-flto', '-DBUILT_LTO=1') and not (isinstance(arg, str) and arg.startswith('-flto='))]
+        if len(cleaned) != len(arguments):
+            record['arguments'] = cleaned
+            recipe.write_text(json.dumps(record) + '\n')
+            stripped += 1
+    if stripped:
+        log(f'kernel: stripped LTO-only flags from {stripped} compile records for native archive builders')
     # Revalidate the selected source and regenerate headers on every archive build.
     # A pre-existing directory can belong to a different OS profile/revision.
     if (ctx.tree / 'refer/IOStorageFamily').is_dir():
