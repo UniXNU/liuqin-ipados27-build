@@ -75,7 +75,8 @@ def target_define(target):
 
 
 def target_min_version_flag(target):
-    return '-mtvos-version-min' if target == 'tvos' else '-miphoneos-version-min'
+    # tvOS keeps the iOS Mach-O platform identity to match the kernel build and prebuilt archives.
+    return '-miphoneos-version-min'
 
 
 def main():
@@ -142,8 +143,7 @@ def main():
         'ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG=arm64e','LARGE_MEMORY_DEFINE=-UARM_LARGE_MEMORY',
         'ARM64_LINK_ADDR=0xfffffff007004000','ARM64_PLKSEG_ADDR=0xfffffff004004000',
         f'DEPLOYMENT_TARGET_FLAGS={min_version}={os.environ.get("UNIXNU_IOS_VERSION", "26.0")} {deployment}',
-        f'DEPLOYMENT_LINKER_FLAGS=-Wl,-tvos_version_min,{os.environ.get("UNIXNU_IOS_VERSION", "26.0")}' if target == 'tvos'
-        else f'DEPLOYMENT_LINKER_FLAGS=-Wl,-ios_version_min,{os.environ.get("UNIXNU_IOS_VERSION", "26.0")}',
+        f'DEPLOYMENT_LINKER_FLAGS=-Wl,-ios_version_min,{os.environ.get("UNIXNU_IOS_VERSION", "26.0")}',
         f'RC_DARWIN_KERNEL_VERSION={os.environ.get("UNIXNU_XNU_DARWIN", "25.5.0")}',
         f'RC_ProjectSourceVersion={os.environ.get("UNIXNU_XNU_VERSION", "12377.121.6")}',
         f'BUILD_LTO={int(options.lto)}','BOUND_CHECKS=0','BUILD_WERROR=0','MAKEJOBS=-j8',
