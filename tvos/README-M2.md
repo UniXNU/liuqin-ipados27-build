@@ -136,6 +136,17 @@ fixtures together (display, HID, XDCI, XHCI, software AES) and still records
 `abi_fixture_placeholder=true`, `abi_valid_for_boot=false` in the build report. These are
 ABI/layout stand-ins for tvOS 24K312, not a boot-qualified table.
 
+## Run #12: display builder + HID/USB/AES fixtures pass; RELEASE reference needs idle sleep hooks
+
+Run #12 completed `archive-15-build-liuqin-gop-display-27` (all five ABI fixtures placeholder-selected,
+objects compiled/audited, archive built) and reached `archive-16-build-fileset-release-reference.py --lto`.
+Its first RELEASE link had the expected unavailable forced exports plus missing `arm64_platform_*_hook`
+symbols referenced by the bluos ArmCpu driver. The comparison-link stub pattern only covered bring-up
+symbols, so the retry still failed on `arm64_platform_idle_enter_hook`, `arm64_platform_idle_resume_hook`
+and `arm64_platform_sleep_hook`. The overlay extends the non-running comparison-kernel stub list with
+`arm64_platform_[a-z0-9_]+_hook` (same intent as device `patches/unixnu/0002`, modernized for the
+current main script). This is a link-only stub for the prelink layout reference, not a runtime hook.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
