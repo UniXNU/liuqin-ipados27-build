@@ -1,0 +1,199 @@
+name: tvOS 27.3 M2 (liuqin, kernel + prelink)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - tvos27-m2
+    paths:
+      - tvos/trigger-m2.txt
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: liuqin-tvos27-m2-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ENV_HINTS: 1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    # UniXNU organization repositories use the organization's self-hosted macOS runner (label `unixnu`).
+    # A fork of this branch falls back to GitHub-hosted macos-26.
+    runs-on: ${{ github.repository_owner == 'UniXNU' && 'unixnu' || 'macos-26' }}
+    timeout-minutes: 360
+    env:
+      UNIXNU_DEVICE: ${{ github.workspace }}/device
+      UNIXNU_CI_OS: tvos-27.3-24K312
+    steps:
+      - name: Select Xcode 26
+        run: |
+          xcode="${XCODE_VERSION:-26.6}"
+          if [ -d "/Applications/Xcode_${xcode}.app/Contents/Developer" ]; then
+            selected="/Applications/Xcode_${xcode}.app/Contents/Developer"
+          else
+            selected=$(ls -d /Applications/Xcode*.app/Contents/Developer 2>/dev/null | sort -V | tail -n 1 || true)
+          fi
+          if [ -z "$selected" ] || [ ! -d "$selected" ]; then
+            echo "::error::No Xcode installation found under /Applications"
+            ls -d /Applications/Xcode*.app 2>/dev/null || true
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$selected" >> "$GITHUB_ENV"
+          echo "Selected $selected"
+
+      - name: Check out the device branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: device
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Check out UniXNU core at the qualified main revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 042e974199c8ca7f9af467aee1d818d1f9a3bbd5
+          path: UniXNU
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Apply the tvOS 27.3 profile and script overlay
+        run: |
+          cp -a device/tvos/overlay/. UniXNU/
+          chmod +x UniXNU/scripts/build-xnu-4k-baseline.sh
+          ln -sfn "$GITHUB_WORKSPACE/device/soc/sm8475" "$GITHUB_WORKSPACE/UniXNU-sm8475-common"
+          git -C UniXNU status --short
+
+      - name: Install host tools
+        run: |
+          brew install llvm lld mtools dtc cmake ninja pkgconf bison rustup zstd openssl@3 blacktop/tap/ipsw
+          if ! command -v unifdef >/dev/null; then
+            brew install unifdef
+            echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
+          fi
+          if [ -d "$(brew --prefix rustup)/bin" ]; then
+            echo "$(brew --prefix rustup)/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Report the runner toolchain
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk iphoneos --find mig
+          clang --version | head -n 1
+          "$(brew --prefix llvm)/bin/clang" --version | head -n 1
+          python3 --version
+          missing=0
+          for tool in git make clang cmake ninja pkg-config bison unifdef ld.lld mformat mcopy dtc zstd ipsw xcodebuild; do
+            path=$(command -v "$tool" || true)
+            printf '%-10s %s\n' "$tool" "${path:-MISSING}"
+            [ -n "$path" ] || missing=1
+          done
+          df -h "$GITHUB_WORKSPACE"
+          exit "$missing"
+
+      - name: Fetch the synthetic tvOS 27.3 IPSW
+        run: |
+          dest="$RUNNER_TEMP/tvos-27.3-24K312-synthetic.ipsw"
+          url="https://aka.doubaocdn.com/s/fxSgrBHUAx"
+          expected="772d1818007b99a213e25146f41a319e013c4bffd8883c123c499f983196f99e"
+          rm -f "$dest"
+          ok=0
+          for attempt in $(seq 1 40); do
+            size=$(stat -f%z "$dest" 2>/dev/null || echo 0)
+            if [ "$size" -gt 20758230 ]; then rm -f "$dest"; fi
+            curl -sSL --connect-timeout 30 --retry 2 -C - -o "$dest" "$url" || true
+            got=$(shasum -a 256 "$dest" 2>/dev/null | awk '{print $1}')
+            if [ "$got" = "$expected" ]; then ok=1; break; fi
+            echo "attempt $attempt: $(stat -f%z "$dest" 2>/dev/null || echo 0) bytes"
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then
+            echo "::error::could not download or verify synthetic tvOS IPSW"
+            exit 1
+          fi
+          echo "verified synthetic IPSW: $(shasum -a 256 "$dest")"
+          echo "UNIXNU_IPSW=$dest" >> "$GITHUB_ENV"
+
+      - name: Configure the tvOS build
+        id: check
+        run: |
+          [ -f device/board.toml ] || { echo "::error::device/board.toml missing"; exit 1; }
+          [ -f device/configs/liuqin_tvos27_defconfig ] || { echo "::error::tvOS defconfig missing"; exit 1; }
+          cd UniXNU
+          ./unixnu defconfig liuqin_tvos27_defconfig --os "$UNIXNU_CI_OS"
+          ./unixnu status --json --os "$UNIXNU_CI_OS" > "$RUNNER_TEMP/status.json"
+          WORK=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["output"])' "$RUNNER_TEMP/status.json")
+          echo "work=$WORK" >> "$GITHUB_OUTPUT"
+          echo "tvOS build work directory: $WORK"
+
+      - name: Build kernel and prelink
+        id: kernel
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cd UniXNU
+          ./unixnu build kernel --os "$UNIXNU_CI_OS"
+
+      - name: Collect text logs
+        if: always() && steps.check.outcome == 'success'
+        run: |
+          python3 - <<'PY'
+          import os, re, shutil
+          from pathlib import Path
+          source = Path(os.environ['WORK']) / 'logs'
+          target = Path(os.environ['RUNNER_TEMP']) / 'public-logs'
+          shutil.rmtree(target, ignore_errors=True)
+          target.mkdir(parents=True)
+          count = 0
+          for path in sorted(source.glob('*.log')) if source.is_dir() else []:
+              data = path.read_bytes()
+              if b'\0' in data:
+                  continue
+              text = data.decode('utf-8', 'replace')
+              text = re.sub(r'https?://[^\s"\']*[?&](?:token|sig|signature|key|X-Amz-Signature)=[^\s"\']*', '***', text, flags=re.I)
+              (target / path.name).write_text(text)
+              count += 1
+          print(f'{count} text logs staged')
+          PY
+        env:
+          WORK: ${{ steps.check.outputs.work }}
+
+      - name: Upload build logs
+        if: always() && steps.check.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unixnu-liuqin-tvos27-m2-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/public-logs/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload kernel candidate and prelink record
+        if: steps.kernel.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unixnu-liuqin-tvos27-m2-kernel-${{ github.run_attempt }}
+          path: |
+            out/liuqin/tvos-27.3-24K312/liuqin_tvos27/kernel/kernel.macho
+            out/liuqin/tvos-27.3-24K312/liuqin_tvos27/kernel/kernel.json
+            out/liuqin/tvos-27.3-24K312/liuqin_tvos27/kernel/kernel.map.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Clean up proprietary inputs from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/tvos-27.3-24K312-synthetic.ipsw" "$RUNNER_TEMP/status.json"
+          rm -rf out/ipsw
