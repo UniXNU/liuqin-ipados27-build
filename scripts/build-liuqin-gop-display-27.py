@@ -18,13 +18,23 @@ from kernel_target import ARCH, IOS_VERSION, TRIPLE
 # gen-board-abi.py writes from the symbols of the macOS collection.
 BUILD = os.environ.get('UNIXNU_IPSW_BUILD') or '24A446'
 MACOS = os.environ.get('UNIXNU_XNU_TARGET') == 'macosx'
-if ARCH != 'arm64e' or IOS_VERSION.split('.')[0] != '27' or (BUILD, MACOS) not in (('24A446', False), ('26C5035r', True)):
-    raise SystemExit('This Legacy display builder supports arm64e iPadOS 27 (24A446) and macOS 27.3 (26C5035r).')
+REVIEWED_ABI = (BUILD, MACOS) in (('24A446', False), ('26C5035r', True))
+# M2 tvOS compile-only allowance: tvOS 27.3 (24K312) has no reviewed Legacy display/USB/AES
+# fixture yet. When explicitly enabled by the CI workflow, reuse the iPadOS 27 (24A446) fixture
+# just to compile/prelink a kernel candidate; this ABI/address set is NOT valid for booting tvOS.
+PLACEHOLDER_ABI = (not REVIEWED_ABI and not MACOS and BUILD == '24K312' and
+                   os.environ.get('LIUQIN_ALLOW_IPADOS_ABI_PLACEHOLDER') == '1')
+if ARCH != 'arm64e' or IOS_VERSION.split('.')[0] != '27' or not (REVIEWED_ABI or PLACEHOLDER_ABI):
+    raise SystemExit('This Legacy display builder supports arm64e iPadOS 27 (24A446) and macOS 27.3 (26C5035r); '
+                     'tvOS 24K312 is accepted only with LIUQIN_ALLOW_IPADOS_ABI_PLACEHOLDER=1 for M2 compile-only builds.')
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/native-legacy-display'
 OUT.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT / 'kits/XnuPrelink'))
-ABI_PATH = Path(__file__).resolve().with_name(f'legacy-display-{BUILD}.json')
+if PLACEHOLDER_ABI:
+    print('WARNING: M2 tvOS 24K312 compile-only placeholder: using iPadOS 27 (24A446) Legacy display/USB/AES ABI fixture; '
+          'original addresses and class layout do not describe the tvOS 27.3 kernelcache. Do not boot this candidate.')
+ABI_PATH = Path(__file__).resolve().with_name('legacy-display-24A446.json' if PLACEHOLDER_ABI else f'legacy-display-{BUILD}.json')
 abi = json.loads(ABI_PATH.read_text())
 # IOService's vtable length in this kernel and the pure-virtual target of the collection: fixed for iPadOS 27, recorded
 # in the fixture for macOS.
@@ -983,6 +993,10 @@ def source_name(path):
     source_sha256={source_name(p): sha(p) for p in sources},
     generated_abi_sha256=sha(OUT / 'OriginalLegacyFramebufferABI.h'),
     kernelcache_sha256=abi['kernelcache_sha256'],
+    target_build=BUILD,
+    abi_fixture='24A446' if PLACEHOLDER_ABI else BUILD,
+    abi_fixture_placeholder=PLACEHOLDER_ABI,
+    abi_valid_for_boot=False if PLACEHOLDER_ABI else None,
     compiled_object_sha256=sha(obj),
     archive_sha256=sha(archive),
     bindings={n: hex(v) for n, v in bindings.items()},
@@ -991,4 +1005,4 @@ def source_name(path):
     inherited_native_entries=native,
     original_bindings='fixed-collection-addresses',
     original_instructions_modified=False), indent=2) + '\n')
-print(f'Built liuqin owned Legacy GOP backend on {BUILD}: {len(owned)} owned, {len(native)} native, {len(bindings)} original bindings')
+print(f'Built liuqin owned Legacy GOP backend on {BUILD}: {len(owned)} owned, {len(native)} native, {len(bindings)} original bindings' + (' (placeholder iPadOS 24A446 ABI, compile-only)' if PLACEHOLDER_ABI else ''))
