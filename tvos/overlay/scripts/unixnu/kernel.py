@@ -1,4 +1,5 @@
 """XNU kernel: build from the patched Apple source, then prelink against the original kernelcache."""
+import fnmatch
 import os
 import hashlib
 import json
@@ -6,6 +7,7 @@ import platform
 import shlex
 import shutil
 import struct
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -177,6 +179,59 @@ def archive_plan(ctx):
     return result
 
 
+def filter_lto_kpi_exports(ctx, obj_dir):
+    """Drop all-kpi.exp entries that the built LTO/native objects cannot define.
+
+    DEVELOPMENT LTO links with the RELEASE KPI export list so -dead_strip can run without
+    -rdynamic exporting every global. Some Apple export entries belong to configurations
+    this kernel does not compile (for example SPTM); ld rejects an export list entry that no
+    input defines. Filter against the native objects produced by the PRE_LTO ld -r pass and
+    the non-LTO objects; fresh native archive objects are represented by those symbols too.
+    """
+    exports = obj_dir / 'all-kpi.exp'
+    just = obj_dir / 'justlto.o'
+    if not exports.is_file() or not just.exists():
+        return
+    inputs = sorted(just.glob('*.o')) if just.is_dir() else [just]
+    filelist = obj_dir / 'nonltolink.filelist'
+    if filelist.is_file():
+        for line in filelist.read_text().splitlines():
+            path = Path(line.strip())
+            if line.strip() and path.is_file():
+                inputs.append(path)
+    if not inputs:
+        return
+    names = set()
+    for start in range(0, len(inputs), 100):
+        batch = inputs[start:start + 100]
+        result = subprocess.run(['xcrun', 'nm', '-gUj', *map(str, batch)], capture_output=True, text=True)
+        if result.returncode:
+            log(f'kernel: KPI export scan failed ({result.stderr.strip()[:200]}); keeping export list unchanged')
+            return
+        for line in result.stdout.splitlines():
+            symbol = line.strip()
+            if symbol.startswith('_') and ' ' not in symbol:
+                names.add(symbol)
+    if not names:
+        return
+    kept, dropped = [], []
+    for raw in exports.read_text().splitlines(keepends=True):
+        symbol = raw.strip()
+        if symbol.startswith('_') and ':' not in symbol:
+            if any(ch in symbol for ch in '*?['):
+                available = any(fnmatch.fnmatchcase(name, symbol) for name in names)
+            else:
+                available = symbol in names
+            if not available:
+                dropped.append(symbol)
+                continue
+        kept.append(raw)
+    if dropped:
+        exports.write_text(''.join(kept))
+        (obj_dir / 'omitted-unavailable-kpi-exports.json').write_text(json.dumps(sorted(dropped), indent=2) + '\n')
+        log(f'kernel: removed {len(dropped)} unavailable entries from all-kpi.exp for LTO dead_strip link')
+
+
 def build_archives(ctx, env):
     """Build ordered component recipes and auxiliary archives from compile records."""
     if not ctx.need_config().get('XNU_BUILD_ARCHIVES'):
@@ -346,6 +401,7 @@ def build(ctx, modules):
     config = ctx.need_config()
     adreno_abi = adreno_abi_sha256(ctx) if config.get('XNU_NATIVE_ADRENO') and config.get('XNU_BUILD_ARCHIVES') else None
     build_archives(ctx, env)
+    filter_lto_kpi_exports(ctx, obj_dir)
     run(['bash', script], cwd=ctx.tree, env=env, log_file=ctx.logs / 'kernel.log')
     if adreno_abi and adreno_abi != adreno_abi_sha256(ctx):
         raise Error('Adreno ABI changed during the kernel build; rerun the build from a stable source tree')
