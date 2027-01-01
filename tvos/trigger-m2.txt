@@ -1,1 +1,1 @@
-M2 run 7 2027-01-01T07:06:28Z: clean stale XNU obj on cached runner; placeholder signed root policy
+M2 run 8 2027-01-01T07:21:13Z: fetch pinned Ath12kWifi + Linux v7.0.14 ath11k sources
