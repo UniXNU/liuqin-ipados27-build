@@ -142,6 +142,14 @@ jobs:
           set -euo pipefail
           python3 ../device/scripts/prepare-macos-install.py --page-size 16k
 
+      - name: Reset driver submodules before package.sh applies device patches
+        run: |
+          set -euo pipefail
+          for sub in GopFramebuffer AdrenoMetal; do
+            git -C "UniXNU/drivers/$sub" checkout -- .
+            git -C "UniXNU/drivers/$sub" status --short
+          done
+
       - name: Build images
         working-directory: device
         env:
@@ -158,9 +166,14 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          WORK="$GITHUB_WORKSPACE/UniXNU/out/liuqin/macos-27.3-26C5035r/liuqin_macos"
+          WORK=""
+          for cand in "$HOME/unixnu-runner/caches/out/liuqin/macos-27.3-26C5035r/liuqin_macos" "$GITHUB_WORKSPACE/UniXNU/out/liuqin/macos-27.3-26C5035r/liuqin_macos"; do
+            if [ -d "$cand" ]; then WORK="$cand"; break; fi
+          done
+          [ -n "$WORK" ] || WORK="$HOME/unixnu-runner/caches/out/liuqin/macos-27.3-26C5035r/liuqin_macos"
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
           echo "WORK=$WORK"
+          find "$HOME/unixnu-runner/caches/out/liuqin" -maxdepth 4 -type f 2>/dev/null | head -50 || true
           ls -la "$WORK" || true
           ls -la "$WORK/boot" "$WORK/payload" "$WORK/kernel" 2>/dev/null || true
           for f in boot/boot.img boot/boot-12gb.img boot/boot.json payload/payload.img payload/payload.json kernel/kernel.macho kernel/kernel.json package.manifest.json runtime/inputs.json; do
