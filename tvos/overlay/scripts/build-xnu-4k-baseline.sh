@@ -314,6 +314,13 @@ if [ -d "$MOCKFS_OBJECT_DIR" ]; then
 fi
 EXTRA_MAKE_ARGS+=("ubc_subr.o_CFLAGS_ADD=-DXNU_NATIVE_CS_HASH_CACHE=$CS_HASH_CACHE_MODE")
 EXTRA_CFLAGS=${XNU_EXTRA_CFLAGS:--Wno-reserved-identifier -Wno-pre-c11-compat -Wno-missing-designated-field-initializers -Wno-suggest-override -Wno-unnecessary-virtual-specifier -Wno-suggest-destructor-override -Wno-ms-bitfield-padding}
+# tvOS M2 run #24: the non-LTO dead_strip kernel is still 0xe0000 over the fileset
+# layout budget (code_end 0xfffffff00a9e4000 > data_va 0xfffffff00a904000).  Clang uses
+# the last -O flag on the command line, and CFLAGS_EXTRA is appended after the config's
+# -O2 in both the C and C++ recipes (and is captured in the .cpo.json records replayed by
+# the archive builders), so -Oz shrinks the native __TEXT_EXEC footprint without changing
+# the prelink roots or the ABI placeholders.  Set XNU_OPT_FLAG= (empty) to disable.
+EXTRA_CFLAGS="$EXTRA_CFLAGS ${XNU_OPT_FLAG--Oz}"
 if [ "$ARM64_16K_PAGES" = 1 ]; then
   EXTRA_CFLAGS="$EXTRA_CFLAGS -DXNU_ARM64_16K_PAGES=1"
 fi
