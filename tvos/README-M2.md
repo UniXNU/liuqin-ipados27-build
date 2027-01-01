@@ -33,6 +33,21 @@ Both lines are commented out in the branch `patches/xnu-12377/series`; the patch
 the tree. The full 126-patch plan was then replayed with `git apply` against xnu-12377.121.6
 (`ac9718f`) and applies with zero failures.
 
+## Run #4: compile reached tvOS XNU objects, ArmDTPlatform platform mismatch
+
+After the series fix, run #4 applied all 126 patches, built the XNU bootstrap pass and compiled
+kernel objects. It stopped at `component-ArmDTPlatform`:
+
+- `ld: building for 'tvOS', but linking in object file (libfirehose_kernel.a[...]) built for 'iOS'`
+- `ArmDTPlatform: deployment (3, 1769472), expected (2, 1769472)`
+
+Cause: the overlay made the XNU build emit Mach-O platform 3 (tvOS), while UniXNU's prebuilt
+archives (`libfirehose_kernel.a`) and `scripts/kernel_target.py` require iOS-platform objects
+(platform 2, iOS 27.0.0 = 0x1B0000). Fix: keep `-DXNU_TARGET_OS_TV` so the kernel compiles the
+tvOS-target code paths, but restore `-miphoneos-version-min=27.0` / `-Wl,-ios_version_min,27.0`
+in `build-xnu-4k-baseline.sh` and `build-fileset-release-reference.py`. This matches how the
+existing macOS target works in UniXNU (same iOS-platform kernel, different XNU target define).
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
