@@ -281,6 +281,22 @@ The workflow's artifact paths were also corrected to `UniXNU/out/...`, and a dia
 when the kernel step fails, so a remaining layout overrun can be analyzed without another
 blind rebuild.
 
+## Run #21: RELEASE KPI export list has unavailable entries; filter against built objects
+
+Run #21 (`53125779961`, `unixnu-macos-03`) failed in the LTO link with
+`Undefined symbols ... referenced from: <initial-undefines>` for entries in Apple's generated
+`all-kpi.exp` that this configuration does not compile (SPTM gen3dart, IOMMU/DART, UAT helpers
+and similar). The RELEASE comparison reference has the same issue and solves it in its private
+copy by deleting export entries no built object defines (run #20 log:
+`removed 67 unavailable forced exports; linking again`).
+
+The tvOS overlay `scripts/unixnu/kernel.py` now filters `all-kpi.exp` after the archive builders
+and before the final kernel link: it collects defined external symbols from the PRE_LTO
+`justlto.o` native objects plus `nonltolink.filelist` objects with `xcrun nm -gUj`, keeps export
+entries that exist (wildcard entries use `fnmatch`), removes the rest, and records them in
+`omitted-unavailable-kpi-exports.json`. Fresh archive objects built after LTO bootstrap are not
+needed for the KPI symbols; the final link still applies `-dead_strip` with the real KPI list.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
