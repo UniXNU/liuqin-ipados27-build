@@ -166,6 +166,7 @@ jobs:
           WORK: ${{ steps.check.outputs.work }}
           LIUQIN_ATH12K_SHARED: ${{ github.workspace }}/ath12k-shared
           LIUQIN_LINUX_ATH11K: ${{ github.workspace }}/linux-ath11k
+          LIUQIN_ALLOW_IPADOS_ABI_PLACEHOLDER: '1'
         run: |
           cd UniXNU
           # Self-hosted runners keep out/... across jobs. XNU compile records embed the target
