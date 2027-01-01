@@ -446,6 +446,38 @@ report continues to record `abi_fixture=24A446`, `abi_fixture_placeholder=True`,
 `abi_valid_for_boot=False`. The real tvOS 27.3 ABI fixture and original addresses
 remain M3/M4 work.
 
+## Run #26: placeholder display/HID/USB/AES stubs pass; IOAcceleratorES adapters remain
+
+Run #26 (`53142652306`, job `164563688534`, `unixnu-macos-03`, trigger
+`5dd17de807548be03a47b011b7132cb53124a296`) again passed matching and `Layout` with
+the `__NATIVE_DCONST` placement, and the run #25 failure at
+`__ZN11IOHIDDevice10conformsToEjj.original` was gone after the legacy placeholder
+stubs were changed to `bti c; ret` (the display/HID/USB/AES fixture blocks no longer
+define `.original` absolute symbols). Prelink then failed on the remaining core
+accelerator adapter:
+
+```
+ValueError: Original target is not retained executable code:
+__ZN15IOAcceleratorESC2EPK11OSMetaClass.original -> 0xfffffff00a14d990;
+rebuild adapters without native-slide compensation
+```
+
+`scripts/build-adreno740-accelerator.py` (core script, not the device legacy script)
+forces `BUILD=24A446` for non-macOS targets and reads
+`scripts/data/ioaccelerator-base-abi-24A446.json`, whose `collection_slide` plus
+fixture addresses produce the C2/D2 `.original` targets for `IOAcceleratorES`.
+
+Run #27 adds an overlay `tvos/overlay/scripts/build-adreno740-accelerator.py` that
+detects the tvOS 24K312 placeholder mode (`UNIXNU_IPSW_BUILD=24K312`,
+`UNIXNU_XNU_TARGET != macosx`, `LIUQIN_ALLOW_IPADOS_ABI_PLACEHOLDER=1`) and emits the
+constructor/destructor adapters as compile-only `bti c; ret` stubs without
+`.original` absolute symbols; its build report records `abi_fixture=24A446`,
+`abi_fixture_placeholder=True`, `abi_valid_for_boot=False`. The metaclass data symbol
+remains a fixture absolute address (still compile-only, not boot-valid). With this,
+all `.original` absolute adapters seen in the run #24/#25 native kernel (570 in the
+legacy fixture blocks plus 2 IOAcceleratorES symbols) are removed in tvOS placeholder
+mode, so `relocate_original_stubs()` has no foreign targets to reject.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
