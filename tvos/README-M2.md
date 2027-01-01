@@ -175,6 +175,26 @@ these 12 symbols (32 total, reported under `placeholder_weak_stubs`). This remai
 compile/link-only: the zero defaults are not board semantics and cannot boot; M4 must replace
 all 32 with real implementations before any device run.
 
+## Run #15: full kernel link passes; fileset prelink needs a smaller native code footprint
+
+Run #15 (`53118125474`, `unixnu-macos-04`) passed the final full kernel link with all 32
+compile-only weak defaults. The builder produced the native `mach.development.bcm2837` kernel,
+and the fileset prelink matched the RELEASE comparison reference through the pairing/statistics
+phase. It then stopped in `XnuPrelink/fileset_layout.py`:
+
+```
+ValueError: Native code would collide with collection data:
+code_end=0xfffffff00aa48000 > data_va=0xfffffff00a904000 (excess=0x144000)
+```
+
+The original tvOS fileset has 55 retained kexts under the 32-root closure (their last
+`__TEXT_EXEC` end is `0xfffffff009f2e3a8`), leaving about `0x9d4000` bytes between the
+aligned native-code start and `__DATA`. The non-LTO DEVELOPMENT native kernel (`__TEXT_EXEC` +
+`__KLD`) is `0xb18000` bytes, exceeding that by `0x144000` (1.3 MiB). The native kernel should
+be dead-stripped/optimized like Apple's kernel; the final-build make invocation now enables LTO
+by default (`XNU_KERNEL_BUILD_LTO` default `1`, previously hard-coded `BUILD_LTO=0`). This
+affects only the native kernel size; the RELEASE comparison reference already builds with LTO.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
