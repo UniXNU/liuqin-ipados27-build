@@ -65,6 +65,12 @@ patch_series = [
   "device:patches/xnu-12377/series",
 ]
 
+# Current UniXNU core's archive_plan() requires every selected kernel-stage component to be
+# owned by an archive recipe. liuqin builds Adreno740 through its existing accelerator script
+# (with the liuqin kit/firmware scripts above), so declare that provider here.
+[kernel.embedded_components]
+Adreno740 = "build-adreno740-accelerator.py"
+
 [kernel.prelink]
 # Skip sheng-specific stub allowlist during Stage 2 bring-up (liuqin adds
 # verbose-text-console.patch and omits Adreno740, shifting 1 unused stub site
