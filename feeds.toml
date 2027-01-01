@@ -2,3 +2,12 @@
 name = "sm8475"
 kind = "soc"
 local = "../UniXNU-sm8475-common"
+
+# External component feed for Sm8550Platform: its repository stores the kit under
+# kits/Sm8550Platform rather than at the repository root, so fetch only that subdirectory.
+[[source]]
+name = "Sm8550Platform"
+kind = "kit"
+git = "https://github.com/UniXNU/UniXNU-sm8550-common.git"
+commit = "507be685956d29a7e0f256f44547b732618c5375"
+path = "kits/Sm8550Platform"
