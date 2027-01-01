@@ -131,11 +131,19 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/installer-seed"
-          curl -fL --retry 3 -o "$GITHUB_WORKSPACE/installer-seed/seed.dbr" https://aka.doubaocdn.com/s/UtFYT1sbNP
-          curl -fL --retry 3 -o "$GITHUB_WORKSPACE/installer-seed/sizes.json" https://aka.doubaocdn.com/s/Y71psheV6N
-          curl -fL --retry 3 -o "$GITHUB_WORKSPACE/installer-seed/sizes.bin" https://aka.doubaocdn.com/s/WaAmVNomhi
+          curl -fL --retry 8 --retry-all-errors --connect-timeout 30 -o "$GITHUB_WORKSPACE/installer-seed/seed.dbr" https://aka.doubaocdn.com/s/UtFYT1sbNP
+          curl -fL --retry 8 --retry-all-errors --connect-timeout 30 -o "$GITHUB_WORKSPACE/installer-seed/sizes.json" https://aka.doubaocdn.com/s/Y71psheV6N
+          curl -fL --retry 8 --retry-all-errors --connect-timeout 30 -o "$GITHUB_WORKSPACE/installer-seed/sizes.bin" https://aka.doubaocdn.com/s/WaAmVNomhi
           echo "0469ec96b81c8a98d5c576a9a9156923afa926a94effcb5b6c95acc33a5b2c7d  $GITHUB_WORKSPACE/installer-seed/seed.dbr" | shasum -a 256 -c -
-          curl -fL --retry 3 -o "$GITHUB_WORKSPACE/installer-old.img" https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/download/0.4.10/installer.img
+          for attempt in 1 2 3 4 5 6 7 8; do
+            if [ -f "$GITHUB_WORKSPACE/installer-old.img" ] && echo "31a96728ad606162439d94d598358a98b186960de4d3e9de78751e42ac9f3deb  $GITHUB_WORKSPACE/installer-old.img" | shasum -a 256 -c - >/dev/null 2>&1; then
+              echo "reusing verified installer-old.img"
+              break
+            fi
+            rm -f "$GITHUB_WORKSPACE/installer-old.img"
+            curl -fL --retry 5 --retry-all-errors --connect-timeout 30 -o "$GITHUB_WORKSPACE/installer-old.img" https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/download/0.4.10/installer.img || true
+            sleep 5
+          done
           echo "31a96728ad606162439d94d598358a98b186960de4d3e9de78751e42ac9f3deb  $GITHUB_WORKSPACE/installer-old.img" | shasum -a 256 -c -
           ls -l "$GITHUB_WORKSPACE/installer-seed" "$GITHUB_WORKSPACE/installer-old.img"
 
