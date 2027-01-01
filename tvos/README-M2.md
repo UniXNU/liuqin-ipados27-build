@@ -317,6 +317,47 @@ The workflow artifact paths now use `${{ steps.check.outputs.work }}` (the runne
 cache output directory) for both the diagnostic raw kernel/prelink log upload and the final
 kernel candidate upload.
 
+## Run #23: non-LTO dead_strip raw kernel builds; layout still over by 0xe0000
+
+Run #23 (`53133259406`, trigger `6de9da732b4d6c78fc0dad2fe055149220a2fba5`,
+`unixnu-macos-03`) switched the default back to non-LTO (`XNU_KERNEL_BUILD_LTO=0`). The
+overlay `kernel.py` filter read `link.filelist`, removed 174 unavailable entries from
+`all-kpi.exp`, and the final DEVELOPMENT link with `-Wl,-dead_strip` plus the filtered KPI
+export list produced a raw kernel (26,777,912 bytes; artifact
+`unixnu-liuqin-tvos27-m2-rawkernel-2`, saved as `mach.development.bcm2837.unstripped.noctf`).
+Prelink matching passed on the first pass (native 52,202 functions / 1,489 diversities;
+second pass 19,818 / 916; kext-facing targets 2,552 of 2,837), but the fileset layout still
+collided:
+
+- `code_end=0xfffffff00a9e4000 > data_va=0xfffffff00a904000`, `excess=0xe0000` (0.875 MiB).
+- Native start is `0xfffffff007004000`, `__TEXT_EXEC` size `0xab0000` (`__text` 0xaabee4
+  bytes), `__KLD` size `0x4000`; native footprint `0xab4000`.
+- Last kept kext `__TEXT_EXEC` end is `com.apple.driver.mDNSOffloadUserClient-Embedded`
+  at `0xfffffff009f2e3a8` (aligned `0xfffffff009f30000`); `com.apple.kec.corecrypto`
+  (`0xfffffff009ebe700..0xfffffff009f2abb0`) and `com.apple.filesystems.apfs`
+  (`0xfffffff009d54760..0xfffffff009e96024`) dominate the tail. The 32 roots expand to a
+  55-kext closure; removing non-essential roots cannot free enough space without dropping
+  security-critical kexts (corecrypto/apfs/sandbox), so shrink the native kernel instead.
+
+Run #23's workflow fix for uploading from `${{ steps.check.outputs.work }}` worked: the raw
+kernel artifact is now available locally in `rawkernel-run23` for section/function analysis.
+The layout budget for the current roots requires an end kept kext at or below
+`0xfffffff009e4ffff` (aligned start at or below `0xfffffff009e50000`), i.e. the native
+`__TEXT_EXEC` + `__KLD` footprint must shrink by at least 0xe0000 bytes.
+
+## Run #24: shrink native kernel code with `-Oz`
+
+Run #24 keeps the non-LTO dead_strip link and the same 32 prelink roots, but adds
+`${XNU_OPT_FLAG--Oz}` to `EXTRA_CFLAGS` in `build-xnu-4k-baseline.sh` after the warning
+flags. `CFLAGS_EXTRA` is the last flag group in both `CFLAGS` and the C++ recipe (the C++
+recipe appends the full `CFLAGS` after `CXXFLAGS`), so clang's last `-O` wins and the
+per-config `-O2` plus 1044 archive compile records replay with `-Oz`. Setting
+`XNU_OPT_FLAG=` disables the optimization override. Expected effect: 10–30% reduction of
+`__TEXT_EXEC` (currently 0xab0000), comfortably covering the 0xe0000 overrun without
+dropping boot-critical kexts or touching the ABI placeholders. If this run still fails
+layout, the next lever is disabling selected optional archive force-loads or reducing
+debug-only kernel features, not the security kexts.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
