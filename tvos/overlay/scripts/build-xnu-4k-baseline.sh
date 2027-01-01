@@ -869,12 +869,14 @@ if not stamp.exists() or stamp.read_text() != identity:
     stamp.write_text(identity)
 PY
 EXTRA_CFLAGS="$EXTRA_CFLAGS -DXNU_BOOT_PROGRESS=$BOOT_PROGRESS"
-# tvOS fileset layout: DEVELOPMENT LTO normally links with -rdynamic, which exports every
-# global symbol and prevents the LTO final link's -dead_strip from dropping code that was
-# inlined. Link the same way as the RELEASE reference instead: keep only the KPI export list
-# (so kext bindings remain available) and let -dead_strip remove the rest.
-if [ "${XNU_KERNEL_BUILD_LTO:-1}" = 1 ]; then
-  EXTRA_MAKE_ARGS+=("LDFLAGS_NOSTRIP_FLAG=" "LDFLAGS_KERNEL_ONLY_CONFIG_DEVELOPMENTARM64=-Wl,-exported_symbols_list,$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/all-kpi.exp")
+# tvOS fileset layout: keep only the KPI export list (so kext bindings remain available) and
+# let -dead_strip remove unreferenced kernel code. For BUILD_LTO=1 also drop the export-all
+# -rdynamic; for BUILD_LTO=0 the final link rule has no LTO strip flag, so pass -dead_strip here.
+KPI_EXPORTS="-Wl,-exported_symbols_list,$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/all-kpi.exp"
+if [ "${XNU_KERNEL_BUILD_LTO:-0}" = 1 ]; then
+  EXTRA_MAKE_ARGS+=("LDFLAGS_NOSTRIP_FLAG=" "LDFLAGS_KERNEL_ONLY_CONFIG_DEVELOPMENTARM64=$KPI_EXPORTS")
+else
+  EXTRA_MAKE_ARGS+=("LDFLAGS_KERNEL_ONLY_CONFIG_DEVELOPMENTARM64=-Wl,-dead_strip,-no_dead_strip_inits_and_terms $KPI_EXPORTS")
 fi
 make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64 \
   MACHINE_CONFIGS=BCM2837 KERNEL_CONFIGS=DEVELOPMENT \
@@ -884,7 +886,7 @@ make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iph
   DEPLOYMENT_LINKER_FLAGS="$XNU_LINKER_MIN_FLAG,$IOS_VERSION" \
   LDFLAGS_KERNEL_LTO="$XNU_MIN_VERSION_FLAG=$IOS_VERSION -Wl,-mllvm,-inline-threshold=100" \
   RC_DARWIN_KERNEL_VERSION="$XNU_DARWIN" RC_ProjectSourceVersion="$XNU_VERSION" \
-  BUILD_LTO=${XNU_KERNEL_BUILD_LTO:-1} BOUND_CHECKS=0 ${XNU_UBSAN_MINIMAL_RUNTIME:+UBSAN_MINIMAL_RUNTIME="$XNU_UBSAN_MINIMAL_RUNTIME"} BUILD_WERROR="${XNU_BUILD_WERROR:-0}" MAKEJOBS=-j"${JOBS:-4}" \
+  BUILD_LTO=${XNU_KERNEL_BUILD_LTO:-0} BOUND_CHECKS=0 ${XNU_UBSAN_MINIMAL_RUNTIME:+UBSAN_MINIMAL_RUNTIME="$XNU_UBSAN_MINIMAL_RUNTIME"} BUILD_WERROR="${XNU_BUILD_WERROR:-0}" MAKEJOBS=-j"${JOBS:-4}" \
   CFLAGS_EXTRA="$EXTRA_CFLAGS" "${EXTRA_MAKE_ARGS[@]}" ${XNU_HOST_MAKE_ARGS[@]+"${XNU_HOST_MAKE_ARGS[@]}"} \
   OBJROOT="$ROOT/build/xnu/ios-obj" SYMROOT="$ROOT/build/xnu/ios-sym" DSTROOT="$ROOT/build/xnu/ios-dst"
 if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$CRYPTO_BOOTSTRAP_MODE" = source ]; then
