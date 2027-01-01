@@ -297,6 +297,26 @@ entries that exist (wildcard entries use `fnmatch`), removes the rest, and recor
 `omitted-unavailable-kpi-exports.json`. Fresh archive objects built after LTO bootstrap are not
 needed for the KPI symbols; the final link still applies `-dead_strip` with the real KPI list.
 
+## Run #22: KPI-filtered LTO dead_strip link succeeds, still over layout by 0x208000
+
+Run #22 (`53127936714`, `unixnu-macos-01`) passed the export filter
+(`removed 165 unavailable entries from all-kpi.exp for LTO dead_strip link`) and the full LTO
+links. The prelink layout now reports `code_end=0xfffffff00ab0c000`, `excess=0x208000` (2.03
+MiB over `data_va=0xfffffff00a904000`): dead stripping reduced the LTO footprint by only
+`0x7c000` (0xc58000 -> 0xc08000), still larger than the non-LTO kernel's 0xb18000 / excess
+0x144000. The LTO route is therefore not smaller for this DEVELOPMENT configuration.
+
+Run #23 switches the default back to non-LTO (`BUILD_LTO=0`), where the final link rule does not
+append dead_strip automatically. The build script now passes
+`LDFLAGS_KERNEL_ONLY_CONFIG_DEVELOPMENTARM64=-Wl,-dead_strip,-no_dead_strip_inits_and_terms -Wl,-exported_symbols_list,<all-kpi.exp>`
+so only KPI exports are retained and unreferenced native functions/data are stripped; the
+export-list filter reads `link.filelist` when no `justlto.o` exists. The aim is to cut well over
+the 0x144000 (1.27 MiB) non-LTO excess, without the LTO code-size regression.
+
+The workflow artifact paths now use `${{ steps.check.outputs.work }}` (the runner's actual
+cache output directory) for both the diagnostic raw kernel/prelink log upload and the final
+kernel candidate upload.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
