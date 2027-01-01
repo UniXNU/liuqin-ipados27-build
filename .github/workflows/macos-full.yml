@@ -150,6 +150,20 @@ jobs:
             git -C "UniXNU/drivers/$sub" status --short
           done
 
+      - name: Install Rust 1.98.0 with rust-src for AdrenoMetal bridge
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:$PATH"
+          rustup --version
+          rustup toolchain install 1.98.0 --profile minimal --component rust-src
+          rustup default 1.98.0
+          mkdir -p "$GITHUB_WORKSPACE/rust-bin"
+          for n in rustc cargo rustup; do ln -sf /opt/homebrew/bin/rustup "$GITHUB_WORKSPACE/rust-bin/$n"; done
+          echo "$GITHUB_WORKSPACE/rust-bin" >> "$GITHUB_PATH"
+          echo "RUSTUP_TOOLCHAIN=1.98.0" >> "$GITHUB_ENV"
+          "$GITHUB_WORKSPACE/rust-bin/rustc" --version
+          "$GITHUB_WORKSPACE/rust-bin/cargo" --version
+
       - name: Build images
         working-directory: device
         env:
