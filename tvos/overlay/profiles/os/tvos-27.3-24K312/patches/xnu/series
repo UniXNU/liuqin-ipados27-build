@@ -1,0 +1,10 @@
+# OS patch paths for tvOS 27.3 (24K312, AppleTV14,1) on xnu-12377.121.6, one per line in application order.
+# The tvOS 27.3 kernelcache is an arm64e MH_FILESET (same XNU 12377 baseline as iPadOS 27.0.1).
+# The Darwin 26 system call/KPI additions come from the shared root patch series; no macOS-only OSX-target patch is carried.
+arch:../../../patches/xnu-12377/zzz-boot-progress.patch
+arch:../../../patches/xnu-12377/darwin26-syscalls.patch
+arch:../../../patches/xnu-12377/darwin26-kpi.patch
+arch:../../../patches/xnu-12377/darwin26-launch-constraint-kpi.patch
+arch:../../../patches/xnu-12377/darwin26-shared-region.patch
+../xnu-12377/owner-compat-inject.patch
+../xnu-12377/ios-auth-compat-addon-mount.patch
