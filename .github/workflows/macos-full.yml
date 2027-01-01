@@ -1,4 +1,4 @@
-name: csot120-liuqin-0410-build
+name: landscape-perf-liuqin-0410-build
 on:
   workflow_dispatch:
     inputs:
@@ -11,7 +11,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: csot120-0410-${{ github.run_id }}
+  group: landscape-perf-0410-${{ github.run_id }}
   cancel-in-progress: false
 env:
   HOMEBREW_NO_AUTO_UPDATE: 1
@@ -58,11 +58,11 @@ jobs:
           echo "Selected $XCODE_DEV"
           xcodebuild -version || true
 
-      - name: Checkout device fork csot120
+      - name: Checkout device fork perf
         uses: actions/checkout@v4
         with:
           repository: Dopmine7/xiaomi-pad-6pro-2-macos
-          ref: csot120
+          ref: perf
           path: device
           submodules: false
           persist-credentials: false
@@ -260,7 +260,7 @@ jobs:
           KC="$HOME/unixnu-runner/caches/out/ipsw/26C5035r/kernelcache.decompressed"
           [ -f "$KC" ] || { echo "missing $KC"; exit 1; }
           cd "$GITHUB_WORKSPACE/device"
-          python3 scripts/make-installer-pack.py "$BUILD" --base "$BASE" --seed "$GITHUB_WORKSPACE/installer-seed" --kernelcache "$KC" --ipsw "https://updates.cdn-apple.com/2026FallSeed/53df7654-4865-4259-8dae-30177b76f104/UniversalMac_27.3_26C5035r_Restore.ipsw" --version "0.4.10-csot120" "$GITHUB_WORKSPACE/installer-pack"
+          python3 scripts/make-installer-pack.py "$BUILD" --base "$BASE" --seed "$GITHUB_WORKSPACE/installer-seed" --kernelcache "$KC" --ipsw "https://updates.cdn-apple.com/2026FallSeed/53df7654-4865-4259-8dae-30177b76f104/UniversalMac_27.3_26C5035r_Restore.ipsw" --version "0.4.10-landscape-perf" "$GITHUB_WORKSPACE/installer-pack"
           ls -la "$GITHUB_WORKSPACE/installer-pack"
 
       - name: Build installer.img
@@ -269,7 +269,7 @@ jobs:
           set -euo pipefail
           rm -rf "$GITHUB_WORKSPACE/installer-work" "$GITHUB_WORKSPACE/installer-out"
           mkdir -p "$GITHUB_WORKSPACE/installer-out"
-          python3 scripts/build-installer.py --pack "$GITHUB_WORKSPACE/installer-pack" --linux-of "$GITHUB_WORKSPACE/installer-old.img" --work "$GITHUB_WORKSPACE/installer-work" --changes "CSOT 120Hz + system default 120Hz + GPU dcvs min 2" "$GITHUB_WORKSPACE/installer-out/installer.img"
+          python3 scripts/build-installer.py --pack "$GITHUB_WORKSPACE/installer-pack" --linux-of "$GITHUB_WORKSPACE/installer-old.img" --work "$GITHUB_WORKSPACE/installer-work" --changes "Landscape restored + fast charge auto MIPPS/PPS + CPU/GPU boost + touch max boost" "$GITHUB_WORKSPACE/installer-out/installer.img"
           ls -la "$GITHUB_WORKSPACE/installer-out"
           cat "$GITHUB_WORKSPACE/installer-out/installer.json"
 
@@ -299,7 +299,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: csot120-0410-boot
+          name: landscape-perf-0410-boot
           path: ${{ github.workspace }}/artifacts/
           retention-days: 3
           if-no-files-found: warn
