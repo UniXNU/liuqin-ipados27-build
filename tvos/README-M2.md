@@ -126,6 +126,16 @@ compile failed only because the newer source calls `queuedAfter(request)` from t
 `next` offset (`R['next']`), so the generated ABI header now provides that inline helper using
 that offset (matching the queue helper contract in GopFramebuffer's test FSM).
 
+## Run #11: NativeLegacyDisplay compiles; placeholder fixture set extended to HID/USB/AES
+
+Run #11 compiled and audited `NativeLegacyDisplay` with the newer multi-layer backend, then
+stopped in the same builder because it also loads per-build `hid-device-24K312.json`,
+`usb-xdci-24K312.json`, `usb-xhci-24K312.json` and `software-aes-24K312.json` (only the
+24A446 fixtures are shipped). The compile-only placeholder path now selects ALL five 24A446
+fixtures together (display, HID, XDCI, XHCI, software AES) and still records
+`abi_fixture_placeholder=true`, `abi_valid_for_boot=false` in the build report. These are
+ABI/layout stand-ins for tvOS 24K312, not a boot-qualified table.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
