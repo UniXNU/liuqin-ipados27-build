@@ -70,6 +70,18 @@ placeholder, `configs/liuqin_tvos27_defconfig` selects only the single `OS` poli
 real tvOS root until M3 builds the actual root image, signs it with the installation owner key,
 and replaces the placeholder `[root]` values and policy directory.**
 
+## Run #6: stale per-runner XNU records
+
+Run #6 ran on `unixnu-macos-02` and stopped in `component-ArmDTPlatform` with
+`ArmDTPlatform: deployment (3, 1769472), expected (2, 1769472)`. Cause: this runner still had
+`build/xnu` compile records from run #4 (built before the target-flag fix). Since
+`startup.o.json` and the fake-root headers existed, the kernel step skipped the bootstrap pass and
+reused the old tvOS-platform records; `build-arm-driver.py` correctly rejected platform 3.
+
+The workflow now removes `$WORK/tree/build/xnu`, `build/sheng-source-storage` and `build/sheng-ufs`
+before `unixnu build kernel`, so cached self-hosted runners always regenerate compile records with
+the current target flags. The placeholder policy from the previous section is unchanged.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
