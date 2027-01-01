@@ -4,7 +4,7 @@ schema_version = 2
 name = "liuqin"
 soc = "SM8475"
 soc_source = "sm8475"
-os_profile = "ipados-27.0.1-24A446"
+os_profile = "tvos-27.3-24K312"
 description = "Xiaomi Pad 6 Pro (liuqin, SM8475, 12GB/512GB)"
 # Maps device package/ to tree/kits/sheng as required by build-sheng-source-storage.py.
 kit = "sheng"
@@ -329,3 +329,20 @@ unixnu = "../UniXNU"
 
 [package.defconfig]
 "ipados-27.0.1-24A446" = "liuqin_ipados27_defconfig"
+"tvos-27.3-24K312" = "liuqin_tvos27_defconfig"
+
+# tvOS 27.3 M2 bring-up overrides on branch tvos27-m2 (the iPadOS main branch stays unchanged).
+# Kernel-only build: root_policies is removed until M3 builds the tvOS 27.3 root image/policies;
+# roots are the 32 tvOS 27.3 bundle identifiers audited from __PRELINK_INFO (Phase 0/M1).
+[os_overrides."tvos-27.3-24K312"]
+remove = ["kernel.prelink.regression_policy", "payload.root_policies"]
+
+[os_overrides."tvos-27.3-24K312".kernel]
+defconfig = "liuqin_tvos27_defconfig"
+config_fragments = ["arch:configs/common.config", "soc:configs/sm8475.config", "os:configs/tvos.config"]
+
+[os_overrides."tvos-27.3-24K312".kernel.prelink]
+roots = ["com.apple.AppleFSCompression.AppleFSCompressionTypeZlib", "com.apple.driver.AppleARMPlatform", "com.apple.driver.AppleARMWatchdogTimer", "com.apple.driver.AppleAudioClockLibs", "com.apple.driver.AppleEffaceableStorage", "com.apple.driver.AppleIISController", "com.apple.driver.AppleM2ScalerCSCDriver", "com.apple.driver.AppleMobileFileIntegrity", "com.apple.driver.ApplePMGR", "com.apple.driver.IODARTFamily", "com.apple.filesystems.apfs", "com.apple.iokit.CoreAnalyticsFamily", "com.apple.iokit.IOAVFamily", "com.apple.iokit.IOAudio2Family", "com.apple.iokit.IOCECFamily", "com.apple.iokit.IOCryptoAcceleratorFamily", "com.apple.iokit.IOGPUFamily", "com.apple.iokit.IOHDCPFamily", "com.apple.iokit.IOMobileGraphicsFamily", "com.apple.iokit.IOMobileGraphicsFamily-DCP", "com.apple.iokit.IOReportFamily", "com.apple.iokit.IOSlowAdaptiveClockingFamily", "com.apple.iokit.IOStorageFamily", "com.apple.iokit.IOSurface", "com.apple.kec.Libm", "com.apple.kec.corecrypto", "com.apple.kext.AppleMatch", "com.apple.kext.CoreTrust", "com.apple.security.AppleImage4", "com.apple.security.sandbox", "com.apple.iokit.IOHIDFamily", "com.apple.iokit.IOHIDEventDriver"]
+
+[os_overrides."tvos-27.3-24K312".payload]
+title = "tvOS 27.3 (liuqin)"
