@@ -1,6 +1,12 @@
 name: csot120-liuqin-0410-build
 on:
   workflow_dispatch:
+    inputs:
+      finish_only:
+        description: "Reuse cached images and only build userdata, installer pack and installer.img"
+        required: false
+        type: string
+        default: "false"
 permissions:
   contents: read
   actions: read
@@ -204,6 +210,7 @@ jobs:
           ls -ld "$GITHUB_WORKSPACE/uefi-sheng/Platforms/Xiaomi/liuqinPkg"
 
       - name: Build images
+        if: ${{ inputs.finish_only != 'true' }}
         working-directory: device
         env:
           UNIXNU_UNIQUE_CHIP_ID: "00000002"
@@ -217,6 +224,19 @@ jobs:
           echo "KERNELCACHE=$UNIXNU_KERNELCACHE"
           [ -f "$UNIXNU_KERNELCACHE" ] || { echo "missing original kernelcache $UNIXNU_KERNELCACHE"; exit 1; }
           scripts/package.sh --os macos --page-size 16k --gpu-backend m2v --uefi ../uefi-sheng --data-ramdisk "$GITHUB_WORKSPACE/installer-seed/seed.dbr"
+
+      - name: Build userdata root image
+        working-directory: device
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: "00000002"
+          UNIXNU_PAGE_SIZE: "16384"
+          UNIXNU_DATA_RAMDISK: ${{ github.workspace }}/installer-seed/seed.dbr
+          LIUQIN_RAM_GB: "12"
+        run: |
+          set -euo pipefail
+          python3 scripts/build-userdata-macos.py --page-size 16k
+          OUTROOT="$HOME/unixnu-runner/caches/out/liuqin/macos-27.3-26C5035r"
+          ls -la "$OUTROOT/liuqin_macos/userdata"
 
       - name: Build installer pack
         run: |
