@@ -1,24 +1,24 @@
-name: csot120 runner probe
+name: csot120 runner probe2
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  probe:
+  probe2:
     runs-on: unixnu
     timeout-minutes: 10
     steps:
-      - name: Probe toolchain
+      - name: Probe sudo tools brew rust
         run: |
           set +e
-          uname -a
-          sw_vers
-          sysctl -n machdep.cpu.brand_string
-          xcodebuild -version
-          DEVELOPER_DIR=$(ls -d /Applications/Xcode_26*.app/Contents/Developer 2>/dev/null | sort -V | tail -1); echo "DEVELOPER_DIR=$DEVELOPER_DIR"
-          export DEVELOPER_DIR
-          xcrun --sdk iphoneos --show-sdk-version
-          df -h / /Users/unixnu/actions-runner/_work
-          for c in python3 clang clang-18 clang-19 clang-23 llvm-objcopy llvm-lib llvm-rc llvm-nm lld-link ld64.lld dtc fdtput fdtget nasm glslangValidator glslc spirv-tools unifdef zstd cmake ninja bison flex m4 gm4 pkg-config pkgconf rustc cargo rustup ipsw mcopy mformat mtools openssl zip unzip tar xz make git curl aea; do printf "%-18s %s\n" "$c" "$(command -v "$c" 2>/dev/null)"; done
-          python3 --version
-          ls -la /usr/local/bin | head -80
-          ls -d /Users/unixnu/mipad /Users/unixnu/* 2>/dev/null | head -40
+          hostname; uname -m; id
+          if sudo -n true 2>/dev/null; then echo SUDO_OK; else echo SUDO_NO; fi
+          ls -la /opt/homebrew/bin/brew 2>&1
+          /opt/homebrew/bin/brew --version 2>&1 | head -3
+          /opt/homebrew/bin/brew --prefix llvm 2>&1
+          /opt/homebrew/bin/brew --prefix lld 2>&1
+          ls -la /opt/homebrew/opt/llvm/bin/clang /opt/homebrew/opt/llvm/bin/llvm-objcopy /opt/homebrew/opt/llvm/bin/llvm-lib /opt/homebrew/opt/llvm/bin/llvm-rc /opt/homebrew/opt/llvm/bin/llvm-nm /opt/homebrew/opt/lld/bin/lld-link 2>&1
+          command -v rustc; echo HOME=$HOME; ls -la "$HOME/.cargo/bin" 2>&1 | head
+          rustup show 2>&1 | head -20
+          python3 -c "import sys; print(sys.executable, sys.version)"
+          python3 -c "import fontTools; print(fontTools.__version__)" 2>&1
+          df -h /System/Volumes/Data
