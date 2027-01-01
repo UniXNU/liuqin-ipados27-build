@@ -109,6 +109,15 @@ class layouts and fixed collection addresses belong to the iPadOS 24A446 kernelc
 24K312. **M3/M4 must generate a tvOS 24K312 fixture (class layout, vtable slots/diversities,
 original bindings, USB/AES ABIs) from the tvOS kernelcache before any boot attempt.**
 
+## Run #9: display ABI placeholder accepted; legacy DPU source patch obsolete
+
+Run #9 passed the tvOS 24K312 guard using the compile-only iPadOS 24A446 display fixture and
+stopped in the same builder before compiling: `NativeLegacyDisplay.cpp DPU patch target missing`.
+The pinned core revision (`042e974`) checks out `GopFramebuffer` `9c23b508`, which already has
+the newer dynamic/multi-layer DPU backend (`NativeDpuBackendOps` / `flipLayers`); the old
+single-pipe `kVig[2]` patch block is gone. The builder now skips that legacy DPU patch when the
+newer backend is present, while still requiring every anchor for older trees.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
