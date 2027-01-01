@@ -1,1 +1,1 @@
-M2 run 20 2027-01-01T10:07:11Z: skip native-object audit of LTO bitcode bootstrap objects in sheng source drivers
+M2 run 21 2027-01-01T10:29:27Z: link LTO DEVELOPMENT with KPI export list and dead_strip; fix artifact paths; upload raw kernel on failure
