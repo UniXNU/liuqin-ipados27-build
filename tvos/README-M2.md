@@ -95,6 +95,20 @@ provision: `UniXNU/Ath12kWifi` at `61c3fac122ccfdc54c4adc70eae93c545918928c` and
 of `gregkh/linux` tag `v7.0.14`. The tvOS workflow now fetches the same pinned inputs and exports
 `LIUQIN_ATH12K_SHARED` / `LIUQIN_LINUX_ATH11K` to the build step.
 
+## Run #8: ath11k built; Legacy display ABI placeholder
+
+Run #8 provisioned the pinned Ath12kWifi/Linux sources, built `archive-14-build-liuqin-ath11k`
+successfully, and stopped at `archive-15-build-liuqin-gop-display-27`: the builder currently
+accepts only the reviewed iPadOS 27 (24A446) and macOS 27.3 (26C5035r) Legacy display/USB/AES
+fixtures.
+
+For M2 compile/prelink only, the workflow now sets `LIUQIN_ALLOW_IPADOS_ABI_PLACEHOLDER=1` and
+the builder reuses `legacy-display-24A446.json` for tvOS 24K312 with an explicit warning and
+`abi_fixture_placeholder: true` / `abi_valid_for_boot: false` in its build report. Those original
+class layouts and fixed collection addresses belong to the iPadOS 24A446 kernelcache, not tvOS
+24K312. **M3/M4 must generate a tvOS 24K312 fixture (class layout, vtable slots/diversities,
+original bindings, USB/AES ABIs) from the tvOS kernelcache before any boot attempt.**
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
