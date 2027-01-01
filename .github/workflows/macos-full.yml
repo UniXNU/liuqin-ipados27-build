@@ -145,9 +145,12 @@ jobs:
       - name: Reset driver submodules before package.sh applies device patches
         run: |
           set -euo pipefail
-          for sub in GopFramebuffer AdrenoMetal; do
-            git -C "UniXNU/drivers/$sub" checkout -- .
-            git -C "UniXNU/drivers/$sub" status --short
+          for sub in Adreno740 AdrenoMetal AppleKeyStoreState ArmDTPlatform DarwinBoot GopFramebuffer; do
+            if [ -d "UniXNU/drivers/$sub/.git" ] || [ -f "UniXNU/drivers/$sub/.git" ]; then
+              git -C "UniXNU/drivers/$sub" reset --hard HEAD
+              git -C "UniXNU/drivers/$sub" clean -fd
+              git -C "UniXNU/drivers/$sub" status --short
+            fi
           done
 
       - name: Install Rust 1.98.0 with rust-src for AdrenoMetal bridge
