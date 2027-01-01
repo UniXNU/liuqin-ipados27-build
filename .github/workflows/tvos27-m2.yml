@@ -208,15 +208,27 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Upload raw kernel for diagnostics
+        if: always() && steps.kernel.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unixnu-liuqin-tvos27-m2-rawkernel-${{ github.run_attempt }}
+          path: |
+            UniXNU/out/liuqin/tvos-27.3-24K312/liuqin_tvos27/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf
+            UniXNU/out/liuqin/tvos-27.3-24K312/liuqin_tvos27/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped
+            UniXNU/out/liuqin/tvos-27.3-24K312/liuqin_tvos27/logs/prelink.log
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload kernel candidate and prelink record
         if: steps.kernel.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unixnu-liuqin-tvos27-m2-kernel-${{ github.run_attempt }}
           path: |
-            out/liuqin/tvos-27.3-24K312/liuqin_tvos27/kernel/kernel.macho
-            out/liuqin/tvos-27.3-24K312/liuqin_tvos27/kernel/kernel.json
-            out/liuqin/tvos-27.3-24K312/liuqin_tvos27/kernel/kernel.map.json
+            UniXNU/out/liuqin/tvos-27.3-24K312/liuqin_tvos27/kernel/kernel.macho
+            UniXNU/out/liuqin/tvos-27.3-24K312/liuqin_tvos27/kernel/kernel.json
+            UniXNU/out/liuqin/tvos-27.3-24K312/liuqin_tvos27/kernel/kernel.map.json
           if-no-files-found: error
           retention-days: 14
 
@@ -224,4 +236,4 @@ jobs:
         if: always()
         run: |
           rm -f "$RUNNER_TEMP/tvos-27.3-24K312-synthetic.ipsw" "$RUNNER_TEMP/status.json"
-          rm -rf out/ipsw
+          rm -rf UniXNU/out/ipsw
