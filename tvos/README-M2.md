@@ -430,7 +430,7 @@ rebuild adapters without native-slide compensation
 The 570 absolute `.original` symbols in the run #24/#25 native kernel all come from
 the five compile-only iPadOS 27 (24A446) fixture adapter groups (202
 IOMobileFramebufferLegacy + 10 `native_legacy_*`, 51 IOHIDDevice, 178 AppleUSBXHCI,
-117 AppleUSBXDCI, 12 IOAESAccelerator). Their targets are iPadOS 24A446 collection
+117 AppleUSBXDCI, 10 IOAESAccelerator and 2 IOAcceleratorES). Their targets are iPadOS 24A446 collection
 addresses plus the iPadOS slide; in the tvOS 27.3 kernelcache those addresses fall in
 unused holes of root `__TEXT_EXEC`, not in any retained tvOS kext `__TEXT_EXEC`
 segment, so `relocate_original_stubs()` rejects them as required by its safety check.
@@ -474,9 +474,60 @@ constructor/destructor adapters as compile-only `bti c; ret` stubs without
 `.original` absolute symbols; its build report records `abi_fixture=24A446`,
 `abi_fixture_placeholder=True`, `abi_valid_for_boot=False`. The metaclass data symbol
 remains a fixture absolute address (still compile-only, not boot-valid). With this,
-all `.original` absolute adapters seen in the run #24/#25 native kernel (570 in the
-legacy fixture blocks plus 2 IOAcceleratorES symbols) are removed in tvOS placeholder
-mode, so `relocate_original_stubs()` has no foreign targets to reject.
+all `.original` absolute adapters seen in the run #24/#25 native kernel (568 in the
+legacy fixture blocks plus 2 IOAcceleratorES symbols, 570 total) are removed in tvOS
+placeholder mode, so `relocate_original_stubs()` has no foreign targets to reject.
+
+## Run #27: prelinked M2 candidate produced (compile-only)
+
+Run #27 (`53144429817`, job `164569267072`, runner `unixnu-macos-04`, trigger
+`c6a98f6e59f63e2093456b4db6033cb422b1ac44`; created 13:22:14 UTC, completed
+13:36:36 UTC) succeeded, including `Build kernel and prelink` (13:25:37–13:35:46
+UTC) and `Upload kernel candidate and prelink record` (13:35:51–13:36:26 UTC). The
+overlay Adreno placeholder stubs removed the last two IOAcceleratorES `.original`
+targets and `relocate_original_stubs()` accepted the native kernel.
+
+Prelink record (`prelink.log`, counts recorded by the runner): first matching pass
+`original: 20779 functions, 4078 diversities`, `native: 19864 functions, 916
+diversities`, functions `13661/20779`, kext-facing targets named `2006/2837`;
+second pass functions `16544/20779`, kext-facing targets `2553/2837`; wrote
+82,935,808 bytes; `unresolved closure references: 43; stubbed functions: 307;
+runtime qualification: pending`.
+
+Uploaded artifacts:
+
+| Artifact | Member | Bytes | SHA-256 |
+|---|---|---|---|
+| `unixnu-liuqin-tvos27-m2-kernel-1` (id `18403819522`) | `kernel/kernel.macho` | 82,935,808 | `53b77f577310e54725f616c445d9a4084c15e21feb10d45beb6afab926c640b3` |
+| same | `kernel/kernel.json` | 21,540 | `6b5a1e425b01176c1cdf4075c87383d7232ac16fe8256b082f9bc69ca14740a7` |
+| same | `kernel/kernel.map.json` | 3,008,841 | `068b1b8a7d957704c81ce05ed86777b754bf1b2efb819b71e5b01b6eb85fff0f` |
+| `unixnu-liuqin-tvos27-m2-logs-1` (id `18403598642`) | text logs zip | 65,382 | `3d92d508a218a54e2fa2b87737f44cb31deace3c7d451e513c15e9be16cd2144` |
+
+Independent Mach-O parse of the uploaded candidate: outer magic `0xfeedfacf`,
+`cputype=0x100000c` (`CPU_TYPE_ARM64`, subtype `0xc0000002` arm64e), filetype `12`
+(`MH_FILESET`), 65 load commands / 48 fileset entries (`com.apple.kernel` at
+`0xfffffff007008000`, file offset `0x4000`, plus 47 kext entries). Outer root
+segments include `__NATIVE_DCONST` (`0xfffffff00b9d4000`, size `0x15c000`, RDONLY),
+`__NATIVE_DATA` (`0xfffffff00bb30000`, `0x1f4000`, RW) and `__NATIVE_RODATA`
+(`0xfffffff00bd24000`, `0x1f8000`, RDONLY). The inner `com.apple.kernel`
+(`MH_EXECUTE`, 27 load commands) maps `__TEXT` at `0xfffffff007008000` (size
+`0x2000`), `__TEXT_EXEC` at `0xfffffff009f30000` (`0x89c000`), `__DATA_CONST` at
+`0xfffffff00b9d4000` (`0x15c000`), `__LASTDATA_CONST` at `0xfffffff007abc000`
+(`0x4000`), `__DATA` at `0xfffffff00bb30000` (`0x1f4000`), and `__NATIVE_RODATA`
+at `0xfffffff00bd24000` (`0x1f8000`). All match the recorded `statistics.segment_layout`.
+
+`kernel.json`: `format=MH_FILESET`, `page_size=4096`, `candidate_written=true`,
+`candidate_bytes=82935808`, `candidate_sha256` equals the file hash above,
+`native_original_branches=[]`, `closure=55` entries, `missing=16` kext namespaces
+(43 closure pointers unmapped), `stubbed=42` kext identifiers (307 stubbed
+functions per `prelink.log`), `personalities_dropped=12`, `early_security_init={}`,
+`mapping_complete=false`, `runtime_qualified=false`, `loadable=false`.
+
+This is the M2 compile/prelink candidate only. The build logs confirm the
+compile-only placeholder warnings still apply to the display/HID/USB/AES fixture
+and the IOAcceleratorES adapter (`bti c; ret` original-call stubs, iPadOS 24A446
+fixture data addresses, 32 weak default symbols). It must not be treated as a
+boot-qualified tvOS kernel; no device boot was attempted in M2.
 
 ## Outputs
 
