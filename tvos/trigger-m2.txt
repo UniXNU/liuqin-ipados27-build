@@ -1,1 +1,1 @@
-M2 run 18 2027-01-01T09:47:22Z: LTO bootstrap/xnu_symbols overlay compatibility
+M2 run 19 2027-01-01T09:55:58Z: strip LTO flags from compile records for native archive builders
