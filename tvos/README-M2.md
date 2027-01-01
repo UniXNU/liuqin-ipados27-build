@@ -358,6 +358,59 @@ dropping boot-critical kexts or touching the ABI placeholders. If this run still
 layout, the next lever is disabling selected optional archive force-loads or reducing
 debug-only kernel features, not the security kexts.
 
+## Run #24: `-Oz` fixes the code budget; native `__DATA_CONST` collides with retained kext constants
+
+Run #24 (`53135375354`, trigger `73952a945bdfe6d7c04b5b10e62e498ba751f880`,
+`unixnu-macos-01`, about 35 minutes) applied `-Oz` to the non-LTO dead_strip build. The
+raw kernel is 23,661,568 bytes (artifact `unixnu-liuqin-tvos27-m2-rawkernel-1`), and the
+native segments are now:
+
+- `__TEXT` 0x1f4000; `__TEXT_EXEC` 0x89c000 (was 0xab0000), `__KLD` 0x4000; code_end is
+  `0xfffffff00a7d0000`, below `data_va=0xfffffff00a904000` (the budget passes).
+- Native `__DATA_CONST` is 0x15c000 (vm `0xfffffff0071f8000`), `__DATA` 0x1f4000.
+
+Prelink then progressed through matching (native 50,565 functions / 1,489 diversities;
+second pass 19,864 / 916; kext-facing targets named 2,006/2,837 and 2,553/2,837) and
+failed in `fileset_layout.Layout.validate()` with:
+
+```
+Native __DATA_CONST (0xfffffff007abc000..0xfffffff007c18000) overlaps a retained segment
+```
+
+`Layout` placed native `__DATA_CONST` at the start of root `__DATA_CONST`
+(`0xfffffff007abc000`), but the first retained kext constant starts at
+`0xfffffff007baced8` (`com.apple.driver.AppleA7IOP`), leaving only a `0xf0ed8` hole.
+This check had never been reached before because earlier runs failed at the `code_end`
+budget first.
+
+Run #25 therefore adds an overlay copy of `kits/XnuPrelink/fileset_layout.py`
+(`tvos/overlay/kits/XnuPrelink/fileset_layout.py`) with `Layout.place_data_const()`:
+when native `__DATA_CONST` plus the `__LASTDATA_CONST` marker does not fit before the
+first retained kext constant, the marker stays at the root `__DATA_CONST` start
+(0x7abc000, preserving XNU fileset assertions) and the native constants are mapped in a
+new read-only root segment `__NATIVE_DCONST` (16-character Mach-O segment-name limit),
+allocated after the root `__KLDDATA`/`__BOOTDATA` mappings. Native `__DATA_CONST` still
+moves via the inner kernel segment header, which XNU maps early RWNX and finalizes RNX
+via `segDATACONSTB`; no XNU patch is required for this placement. The same layout
+simulation with the run #24 raw kernel gives:
+
+- native `__TEXT` 0xfffffff007008000 (0x2000 mapped), non-header rodata split to
+  `__NATIVE_RODATA` 0xfffffff00bd14000 (0x1f4000);
+- native `__DATA_CONST` 0xfffffff00b9c4000 (0x15c000) in root `__NATIVE_DCONST`;
+  `__LASTDATA_CONST` 0xfffffff007abc000 (0x4000) at root `__DATA_CONST` start;
+- native `__TEXT_EXEC` 0xfffffff009f30000 (0x89c000), `__KLD` 0xfffffff00a7cc000,
+  `__LAST` 0xfffffff00a7d0000;
+- native `__DATA` 0xfffffff00bb20000 (0x1f4000) in root `__NATIVE_DATA`;
+  `__PRELINK_DATA` marker 0xfffffff00a904000 at root `__DATA` start.
+
+The local full-emit simulation produced a structurally valid 82,853,888-byte fileset
+(inner kernel header verified: `__DATA_CONST` at 0xfffffff00b9c4000, `__DATA` at
+0xfffffff00bb20000, `__NATIVE_RODATA` at 0xfffffff00bd14000, all root mappings present
+with correct protections). The simulation used a local approximate pairing and skipped
+the original-branch adapter step; the organization runner run #25 uses the real
+symbol-bearing reference pairing. `python3 -m unittest test_fileset_layout.py` passes
+16/16 tests.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
