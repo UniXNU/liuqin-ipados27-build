@@ -159,6 +159,22 @@ the build report lists them under `placeholder_weak_stubs`. These are link-only 
 runtime board implementations; M4 must replace them with real implementations or matching device
 drivers before boot qualification.
 
+## Run #14: weak defaults close 20 of 32 final-link symbols; 12 regular imports remain
+
+Run #14 (`53116667596`, `unixnu-macos-03`) passed `archive-15-build-liuqin-gop-display-27`
+with the 20 compile-only weak zero defaults and the cached RELEASE comparison reference.
+The final `mach.development.bcm2837` link then showed the full 32-symbol gap: the 20
+`weak_import` hooks are now resolved, but 12 regular imports remain in the same three
+pinned archives: `arm64_platform_idle_enter_hook`/`_resume_hook` and
+`native_external_display_active` from `ArmCpu.o`, three `native_aks_*` entries from
+`NativeKeyStoreEvents.late.o`, five `native_dpu_*_ubwc*/set_scanout_slot` entries from the
+multi-layer `NativeLegacyDisplay.late.o`, and `native_legacy_surface_copy_value`.
+
+The tvOS compile-only weak-default object now also defines hidden weak zero defaults for
+these 12 symbols (32 total, reported under `placeholder_weak_stubs`). This remains strictly
+compile/link-only: the zero defaults are not board semantics and cannot boot; M4 must replace
+all 32 with real implementations before any device run.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
