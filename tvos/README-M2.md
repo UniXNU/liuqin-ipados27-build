@@ -241,6 +241,24 @@ The tvOS overlay `scripts/unixnu/kernel.py` now strips `-flto`, `-flto=*` and
 builders run. The kernel itself stays LTO; only separately compiled archive objects are native
 arm64e Mach-O (same as the non-LTO builds) and link into the LTO kernel.
 
+## Run #19: LTO record stripping works; stale bitcode pre-audit in Sheng source drivers
+
+Run #19 (`53122256903`, `unixnu-macos-03`) validated the record sanitizer: after the expected
+LTO bootstrap link stop, the log recorded `stripped LTO-only flags from 1044 compile records for
+native archive builders`, and archives 01–14 (corecrypto plain/namespace, ArmDTPlatform, ArmCpu,
+libpthread, VirtioMmioBlock, ShengUfs, sheng-source-storage, RamBlock, Adreno firmware/kits/
+accelerator, AppleKeyStoreState, liuqin-ath11k) all built natively. It then stopped inside
+`scripts/build-sheng-source-drivers.py`: before compiling its own sources, that script audits two
+objects left by the LTO bootstrap (`IOPlatformExpert.cpo` and `startup.o`) with
+`target.check_object`; both are LLVM bitcode, so the audit failed with
+`Kernel compilation recipe: not an arm64e object`.
+
+The tvOS overlay now also carries `scripts/build-sheng-source-drivers.py` (only the tvOS
+workflow applies it). Its pre-audit skips an existing object whose first four bytes are LLVM
+bitcode (`BC C0 DE` raw or `DE C0 17 0B` wrapper) and prints why; every freshly compiled source
+object is still audited by `target.check_object` as before. The bootstrap bitcode objects remain
+consumed only through `justlto.o`; the sanitized records produce native arm64e objects.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
