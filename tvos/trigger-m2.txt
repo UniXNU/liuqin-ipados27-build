@@ -1,1 +1,1 @@
-M2 run 9 2027-01-01T07:31:51Z: compile-only iPadOS display ABI placeholder for tvOS 24K312
+M2 run 10 2027-01-01T07:43:14Z: skip obsolete DPU patch for newer GopFramebuffer
