@@ -34,7 +34,8 @@ sys.path.insert(0, str(ROOT / 'kits/XnuPrelink'))
 if PLACEHOLDER_ABI:
     print('WARNING: M2 tvOS 24K312 compile-only placeholder: using iPadOS 27 (24A446) Legacy display/USB/AES ABI fixture; '
           'original addresses and class layout do not describe the tvOS 27.3 kernelcache. Do not boot this candidate.')
-ABI_PATH = Path(__file__).resolve().with_name('legacy-display-24A446.json' if PLACEHOLDER_ABI else f'legacy-display-{BUILD}.json')
+ABI_FIXTURE_BUILD = '24A446' if PLACEHOLDER_ABI else BUILD
+ABI_PATH = Path(__file__).resolve().with_name(f'legacy-display-{ABI_FIXTURE_BUILD}.json')
 abi = json.loads(ABI_PATH.read_text())
 # IOService's vtable length in this kernel and the pure-virtual target of the collection: fixed for iPadOS 27, recorded
 # in the fixture for macOS.
@@ -601,7 +602,7 @@ require(tm_fw.is_file(), f'{tm_fw}: missing NT36532 TM touch firmware')
 print(run(['python3', ROOT / 'scripts/build-sheng-source-drivers.py', '--tree', ROOT, '--device', DEVICE,
            '--touch-firmware', csot_fw], text=True), end='')
 SRC = ROOT / 'build/sheng-source-drivers'
-hid_abi_path = Path(__file__).resolve().with_name(f'hid-device-{BUILD}.json')
+hid_abi_path = Path(__file__).resolve().with_name(f'hid-device-{ABI_FIXTURE_BUILD}.json')
 hid_abi = json.loads(hid_abi_path.read_text())
 hid_slots = [(int(t, 16), int(d, 16)) for t, d in hid_abi['slots']]
 hid_pure = {i for i, (t, _) in enumerate(hid_slots) if t == PURE_TARGET}
@@ -726,8 +727,8 @@ board_objects.append(board_dir / 'NvtFirmwareTm.o')
 input_objects += board_objects
 
 # USB device & host mode: SM8475 QcomDwc3 subclasses of original AppleUSBXDCI & AppleUSBXHCI on 24A446.
-usb_abi_path = Path(__file__).resolve().with_name(f'usb-xdci-{BUILD}.json')
-xhci_abi_path = Path(__file__).resolve().with_name(f'usb-xhci-{BUILD}.json')
+usb_abi_path = Path(__file__).resolve().with_name(f'usb-xdci-{ABI_FIXTURE_BUILD}.json')
+xhci_abi_path = Path(__file__).resolve().with_name(f'usb-xhci-{ABI_FIXTURE_BUILD}.json')
 usb_abi = json.loads(usb_abi_path.read_text())
 usb_slots = [(int(t, 16), int(d, 16)) for t, d in usb_abi['slots']]
 usb_methods = {int(k): v for k, v in usb_abi['methods'].items()}
@@ -873,7 +874,7 @@ input_objects += [usb_late, USB_OUT / 'usb-bindings.o', USB_OUT / 'usb-addresses
 
 # SoftwareAES (IOAESAccelerator): AppleImage4 starts on /defaults and waits without limit for an
 # IOAESAccelerator service, holding IOKit busy and delaying configd/en0/SpringBoard by 240 seconds.
-aes_abi_path = DEVICE / f'scripts/software-aes-{BUILD}.json'
+aes_abi_path = DEVICE / f'scripts/software-aes-{ABI_FIXTURE_BUILD}.json'
 aes_src = DEVICE / 'drivers/SoftwareAES/NativeAES.cpp'
 if aes_abi_path.is_file() and aes_src.is_file():
     AES_OUT = board_dir / 'software-aes'
