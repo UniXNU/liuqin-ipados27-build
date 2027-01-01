@@ -1,20 +1,191 @@
-name: csot120 arm64 probe
-on: workflow_dispatch
+name: csot120-liuqin-0410-build
+on:
+  workflow_dispatch:
 permissions:
   contents: read
+  actions: read
+concurrency:
+  group: csot120-0410-${{ github.run_id }}
+  cancel-in-progress: false
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  UNIXNU_IPSW_JOBS: 16
+  GITHUB_TOKEN: ${{ github.token }}
+  UNIXNU_DEVICE: ${{ github.workspace }}/device
+  UNIXNU_UEFI: ${{ github.workspace }}/uefi-sheng
+  UNIXNU_IPSW_BUILD: 26C5035r
+  UNIXNU_XNU_TARGET: macosx
 jobs:
-  arm:
+  build:
     runs-on: [unixnu, ARM64]
-    timeout-minutes: 8
+    timeout-minutes: 360
     steps:
-      - name: Probe arm64
+      - name: Preflight environment
         run: |
-          hostname; uname -m; sw_vers
+          set -euo pipefail
+          hostname; uname -m; sw_vers; id
           if sudo -n true 2>/dev/null; then echo SUDO_OK; else echo SUDO_NO; fi
-          ls -la /opt/homebrew/bin/brew 2>&1 | head -2
-          /opt/homebrew/bin/brew --prefix llvm 2>&1
-          /opt/homebrew/bin/brew --prefix lld 2>&1
-          ls -la /opt/homebrew/opt/llvm/bin/clang /opt/homebrew/opt/llvm/bin/llvm-objcopy /opt/homebrew/opt/llvm/bin/llvm-lib /opt/homebrew/opt/llvm/bin/llvm-rc /opt/homebrew/opt/llvm/bin/llvm-nm /opt/homebrew/opt/lld/bin/lld-link 2>&1
-          command -v rustc; command -v python3; python3 -c "import sys; print(sys.executable, sys.version)"
-          python3 -c "import fontTools; print(fontTools.__version__)" 2>&1
+          for d in /opt/homebrew/opt/llvm/bin /opt/homebrew/opt/lld/bin /opt/homebrew/opt/bison/bin /opt/homebrew/bin; do
+            if [ -d "$d" ]; then echo "$d" >> "$GITHUB_PATH"; fi
+          done
+          echo "PATH=$PATH"
+          for t in clang lld-link llvm-objcopy llvm-lib llvm-rc llvm-nm dtc fdtput fdtget nasm glslangValidator glslc zstd cmake ninja pkg-config pkgconf rustc cargo rustup ipsw mcopy mformat mtools openssl xz bison flex; do
+            printf '%s=' "$t"; command -v "$t" || echo MISSING
+          done
+          ls -la /opt/homebrew/opt/llvm/bin/clang /opt/homebrew/opt/llvm/bin/llvm-objcopy /opt/homebrew/opt/llvm/bin/llvm-lib /opt/homebrew/opt/llvm/bin/llvm-rc /opt/homebrew/opt/llvm/bin/llvm-nm /opt/homebrew/opt/lld/bin/lld-link || true
+          python3 -c "import sys; print(sys.executable, sys.version)"
           df -h /System/Volumes/Data
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          XCODE_DEV=""
+          if [ -d "/Applications/Xcode_26.6.app/Contents/Developer" ]; then
+            XCODE_DEV="/Applications/Xcode_26.6.app/Contents/Developer"
+          else
+            LATEST_26=$(ls -d /Applications/Xcode_26.*.app 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$LATEST_26" ] && [ -d "$LATEST_26/Contents/Developer" ]; then XCODE_DEV="$LATEST_26/Contents/Developer"
+            elif [ -d "/Applications/Xcode.app/Contents/Developer" ]; then XCODE_DEV="/Applications/Xcode.app/Contents/Developer"; fi
+          fi
+          [ -n "$XCODE_DEV" ] || { echo "No usable Xcode found" >&2; exit 1; }
+          echo "DEVELOPER_DIR=$XCODE_DEV" >> "$GITHUB_ENV"
+          echo "Selected $XCODE_DEV"
+          xcodebuild -version || true
+
+      - name: Checkout device fork csot120
+        uses: actions/checkout@v4
+        with:
+          repository: Dopmine7/xiaomi-pad-6pro-2-macos
+          ref: csot120
+          path: device
+          submodules: false
+          persist-credentials: false
+
+      - name: Checkout UniXNU core
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: 733ec93c4b6e41e9b08eef71c7062a9f4758418f
+          path: UniXNU
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Checkout uefi-sheng
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/uefi-sheng
+          ref: f8cd5789f33614fabee0901fbb512b050efbaa58
+          path: uefi-sheng
+          submodules: false
+          persist-credentials: false
+
+      - name: Init uefi-sheng submodules
+        working-directory: uefi-sheng
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\r\n')
+          echo "::add-mask::$auth"
+          GITHUB_AUTH_HEADER="AUTHORIZATION: basic $auth" \
+            git --config-env=http.https://github.com/.extraheader=GITHUB_AUTH_HEADER \
+            submodule update --init --depth 1 -- \
+            Common/Mu Common/Mu_OEM_Sample Mu_Basecore Silicium-ACPI \
+            Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl
+
+      - name: Set up UEFI toolchain links
+        run: |
+          set -euo pipefail
+          LLVM_PREFIX=$(/opt/homebrew/bin/brew --prefix llvm)
+          LLD_PREFIX=$(/opt/homebrew/bin/brew --prefix lld)
+          BISON_PREFIX=$(/opt/homebrew/bin/brew --prefix bison)
+          TOOLCHAIN_DIR="$GITHUB_WORKSPACE/uefi-toolchain"
+          mkdir -p "$TOOLCHAIN_DIR"
+          for name in clang llvm-lib llvm-rc llvm-nm llvm-objcopy; do
+            ln -sf "$LLVM_PREFIX/bin/$name" "$TOOLCHAIN_DIR/$name"
+          done
+          ln -sf "$LLD_PREFIX/bin/lld-link" "$TOOLCHAIN_DIR/lld-link"
+          {
+            echo "CLANG_BIN=$TOOLCHAIN_DIR/"
+            echo "$BISON_PREFIX/bin" >> "$GITHUB_PATH"
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          } >> "$GITHUB_ENV"
+          ls -la "$TOOLCHAIN_DIR"
+          "$TOOLCHAIN_DIR/clang" --version | head -2
+
+      - name: Apply device-side patches to core
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for patch in ../device/patches/unixnu/*.patch; do
+            echo "Applying unixnu/$(basename "$patch")"
+            git apply "$patch"
+          done
+          for set in adrenometal:AdrenoMetal gopframebuffer:GopFramebuffer; do
+            for patch in ../device/patches/"${set%%:*}"/*.patch; do
+              echo "Applying ${set%%:*}/$(basename "$patch")"
+              git -C "drivers/${set#*:}" apply "$PWD/$patch"
+            done
+          done
+
+      - name: Fetch temporary legacy seed for boot build
+        run: |
+          set -euo pipefail
+          curl -fL -o "$GITHUB_WORKSPACE/seed-old.dbr" https://raw.githubusercontent.com/UniXNU/liuqin-ipados27-build/macos27/seed/data.dbr
+          ls -l "$GITHUB_WORKSPACE/seed-old.dbr"
+
+      - name: Prepare macOS installation
+        working-directory: UniXNU
+        env:
+          UNIXNU_PAGE_SIZE: "16384"
+          UNIXNU_DATA_RAMDISK: ${{ github.workspace }}/seed-old.dbr
+        run: |
+          set -euo pipefail
+          python3 ../device/scripts/prepare-macos-install.py --page-size 16k
+
+      - name: Build images
+        working-directory: device
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: "00000002"
+          UNIXNU_PAGE_SIZE: "16384"
+          UNIXNU_DATA_RAMDISK: ${{ github.workspace }}/seed-old.dbr
+          LIUQIN_RAM_GB: "12"
+        run: |
+          set -euo pipefail
+          chmod +x scripts/package.sh
+          scripts/package.sh --os macos --page-size 16k --gpu-backend m2v --uefi ../uefi-sheng
+
+      - name: Stage outputs
+        if: always()
+        run: |
+          set -euo pipefail
+          WORK="$GITHUB_WORKSPACE/UniXNU/out/liuqin/macos-27.3-26C5035r/liuqin_macos"
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          echo "WORK=$WORK"
+          ls -la "$WORK" || true
+          ls -la "$WORK/boot" "$WORK/payload" "$WORK/kernel" 2>/dev/null || true
+          for f in boot/boot.img boot/boot-12gb.img boot/boot.json payload/payload.img payload/payload.json kernel/kernel.macho kernel/kernel.json package.manifest.json runtime/inputs.json; do
+            if [ -f "$WORK/$f" ]; then cp "$WORK/$f" "$GITHUB_WORKSPACE/artifacts/$(echo "$f" | tr '/' '-')"; fi
+          done
+          if [ -f "$WORK/boot/boot.img" ]; then (cd "$GITHUB_WORKSPACE/artifacts" && shasum -a 256 boot-boot.img > boot-boot.img.sha256 || true); fi
+          tar -C "$WORK" -cf "$GITHUB_WORKSPACE/artifacts/build-reports.tar" logs 2>/dev/null || true
+          ls -la "$GITHUB_WORKSPACE/artifacts"
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: csot120-0410-boot
+          path: ${{ github.workspace }}/artifacts/
+          retention-days: 3
+          if-no-files-found: warn
+
+      - name: Print failure logs inline
+        if: failure()
+        run: |
+          set +e
+          for f in $(find "$GITHUB_WORKSPACE/UniXNU/out/liuqin" -name '*.log' -type f 2>/dev/null | sort); do
+            if grep -qE "Undefined symbols|error:|failed|regression|Traceback|ERROR|Error" "$f" 2>/dev/null; then
+              echo "=== $f (tail) ==="
+              tail -n 60 "$f"
+            fi
+          done
