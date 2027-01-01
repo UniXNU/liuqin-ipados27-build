@@ -206,6 +206,25 @@ now passes `LDFLAGS_KERNEL_LTO="$XNU_MIN_VERSION_FLAG=$IOS_VERSION -Wl,-mllvm,-i
 (the same form the reference builder uses). The actual LTO compile and code-size check remain to
 be validated.
 
+## Run #17: LTO bootstrap produced justlto.o/nonltolink.filelist; core helpers assumed non-LTO
+
+Run #17 (`53120504914`, `unixnu-macos-02`) confirmed the deployment target fix: the bootstrap
+pass reached the LTO intermediate link and produced `justlto.o`, then stopped at the expected
+missing custom archives for `justlto.o` references (`boot_log_checkpoint`, `corecrypto_kext_start`,
+`native_legacy_display_*`, `native_ram_block_*`, `native_source_storage_start`,
+`native_verified_block_*`, `sheng_boot_watchdog_policy`). The job ended immediately because
+the core `unixnu/kernel.py` bootstrap readiness check requires `link.filelist`, which LTO does
+not write, so `raise` rethrew before archive building. Also core `scripts/xnu_symbols.py` used by
+the source-corecrypto and libpthread archive builders reads only `link.filelist`.
+
+The tvOS overlay now carries two small overrides used only by the tvOS workflow:
+- `scripts/unixnu/kernel.py`: accept `link.filelist` or `nonltolink.filelist` in the bootstrap catch.
+- `scripts/xnu_symbols.py`: in LTO mode read `nonltolink.filelist` objects plus `justlto.o`
+  (file or directory of `.o`) to recover kernel defined names for archive namespace/collision audits.
+
+With these, the bootstrap pass should complete its records, archives build, and the final LTO
+kernel link can include the archives and meet the fileset layout budget.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
