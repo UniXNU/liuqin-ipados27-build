@@ -941,6 +941,52 @@ if wifi_linked.is_file() and (wifi_shared / 'include/nw_abi.h').is_file():
     print('Wi-Fi (liuqin QCA6490): LiuqinWifiPlatform + WifiNet + LiuqinAth11k-linked.o')
 print(f'Board drivers (liuqin): {len(board_objects)} objects + USB OTG ({len(usb_bindings)} XDCI/XHCI bindings)')
 
+# M2 tvOS compile-only: the pinned newer GopFramebuffer/RamBlock use optional weak_import hooks whose
+# providers are not present in this device branch. arm64e cannot leave weak imports undefined in a
+# static kernel link, so define hidden weak zero defaults for the comparison candidate. They are NOT
+# runtime implementations; M4 must replace them with the real board hooks before boot qualification.
+placeholder_weak_stubs = [
+    'sheng_gpu_note_display_wait', 'sheng_dpu_vblank_register', 'sheng_dpu_vblank_arm',
+    'sheng_dpu_vblank_last_abs', 'sheng_system_sleeping', 'sheng_display_standby_notify',
+    'sheng_display_standby_mmio_ready', 'sheng_display_standby_wait_awake',
+    'native_legacy_surface_plane_offset', 'native_legacy_surface_plane_stride',
+    'native_legacy_surface_plane_width', 'native_legacy_surface_plane_height',
+    'native_legacy_surface_plane_element', 'native_legacy_surface_plane_size',
+    'qcom_dsi_backlight_set_level', 'sheng_backlight_set_level', 'qcom_dsi_backlight_set_nits',
+    'native_ufs_store_readv', 'sheng_sched_has_active_gpu_render', 'sheng_sched_note_gpu_client_thread',
+]
+if PLACEHOLDER_ABI:
+    weak_src = OUT / 'TvosCompileOnlyWeakDefaults.cpp'
+    weak_src.write_text('''// Generated M2 tvOS compile-only weak zero defaults (not runtime implementations).
+extern "C" {
+#define TVOS_WEAK __attribute__((weak, visibility("hidden")))
+TVOS_WEAK void sheng_gpu_note_display_wait(void) {}
+TVOS_WEAK int sheng_dpu_vblank_register(void (*cb)(void *), void *ctx) { return -1; }
+TVOS_WEAK void sheng_dpu_vblank_arm(bool enable) {}
+TVOS_WEAK unsigned long long sheng_dpu_vblank_last_abs(void) { return 0; }
+TVOS_WEAK unsigned int sheng_system_sleeping;
+TVOS_WEAK void sheng_display_standby_notify(bool off) {}
+TVOS_WEAK bool sheng_display_standby_mmio_ready(void) { return false; }
+TVOS_WEAK bool sheng_display_standby_wait_awake(void) { return false; }
+TVOS_WEAK unsigned long long native_legacy_surface_plane_offset(void *surface, unsigned int plane) { return 0; }
+TVOS_WEAK unsigned long long native_legacy_surface_plane_stride(void *surface, unsigned int plane) { return 0; }
+TVOS_WEAK unsigned long long native_legacy_surface_plane_width(void *surface, unsigned int plane) { return 0; }
+TVOS_WEAK unsigned long long native_legacy_surface_plane_height(void *surface, unsigned int plane) { return 0; }
+TVOS_WEAK unsigned long long native_legacy_surface_plane_element(void *surface, unsigned int plane) { return 0; }
+TVOS_WEAK unsigned long long native_legacy_surface_plane_size(void *surface, unsigned int plane) { return 0; }
+TVOS_WEAK int qcom_dsi_backlight_set_level(int level_q16) { return -1; }
+TVOS_WEAK int sheng_backlight_set_level(int level_q16) { return -1; }
+TVOS_WEAK int qcom_dsi_backlight_set_nits(int nits_q16) { return -1; }
+TVOS_WEAK int native_ufs_store_readv(const void *out, unsigned int count) { return -1; }
+TVOS_WEAK bool sheng_sched_has_active_gpu_render(void) { return false; }
+TVOS_WEAK void sheng_sched_note_gpu_client_thread(void) {}
+#undef TVOS_WEAK
+}
+''')
+    compile_cpp(weak_src, OUT / 'TvosCompileOnlyWeakDefaults.o')
+    input_objects.append(OUT / 'TvosCompileOnlyWeakDefaults.o')
+    print(f'M2 compile-only weak defaults: {len(placeholder_weak_stubs)} symbols (NOT runtime hooks)')
+
 # Archive owned GOP framebuffer + AppleKeyStoreState + Stage 4A input/backlight/cpufreq objects.
 archive = OUT / 'libNativeLegacyDisplay.late.a'
 archive.unlink(missing_ok=True)
@@ -1006,6 +1052,7 @@ def source_name(path):
     abi_fixture='24A446' if PLACEHOLDER_ABI else BUILD,
     abi_fixture_placeholder=PLACEHOLDER_ABI,
     abi_valid_for_boot=False if PLACEHOLDER_ABI else None,
+    placeholder_weak_stubs=placeholder_weak_stubs if PLACEHOLDER_ABI else None,
     compiled_object_sha256=sha(obj),
     archive_sha256=sha(archive),
     bindings={n: hex(v) for n, v in bindings.items()},
