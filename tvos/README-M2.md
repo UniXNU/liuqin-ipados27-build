@@ -225,6 +225,22 @@ The tvOS overlay now carries two small overrides used only by the tvOS workflow:
 With these, the bootstrap pass should complete its records, archives build, and the final LTO
 kernel link can include the archives and meet the fileset layout budget.
 
+## Run #18: LTO bootstrap is accepted; archive compile recipes must drop `-flto`
+
+Run #18 (`53121376788`, `unixnu-macos-02`) accepted the LTO bootstrap pass (overlay
+`kernel.py` + `xnu_symbols.py` worked; corecrypto's plain and namespaced archives built).
+It then stopped at `component-ArmDTPlatform`: `ArmDTPlatform: not an arm64e object`.
+The archive builders replay the recorded XNU compile command from
+`build/xnu/ios-obj/.../IOPlatformExpert.cpo.json` (and `startup.o.json`, `kern_exec.o.json`,
+`bsd_init.o.json`, `prng_random.o.json`) but demand a native arm64e Mach-O object. With LTO
+those records contain `-flto -DBUILT_LTO=1`, so clang emits LLVM bitcode and every replayed
+compile fails the object audit (display/GPU/UFS/adreno builders all read the same records).
+
+The tvOS overlay `scripts/unixnu/kernel.py` now strips `-flto`, `-flto=*` and
+`-DBUILT_LTO=1` from every recorded compile command after the bootstrap pass and before archive
+builders run. The kernel itself stays LTO; only separately compiled archive objects are native
+arm64e Mach-O (same as the non-LTO builds) and link into the LTO kernel.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
