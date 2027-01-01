@@ -1,1 +1,1 @@
-M2 run 14 2027-01-01T09:02:43Z: tvOS compile-only weak defaults for newer submodule weak imports
+M2 run 15 2027-01-01T09:16:28Z: compile-only weak defaults cover all 32 final-link symbols
