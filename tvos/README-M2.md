@@ -9,6 +9,8 @@ It does not modify `main` or the existing iPadOS/macOS branches.
 - `configs/liuqin_tvos27_defconfig` — same proven liuqin Format-2 kernel recipe as iPadOS 27.
 - `board.toml` — `os_overrides."tvos-27.3-24K312"` selects the tvOS defconfig/fragments, the
   audited 32-bundle tvOS root closure, and omits `payload.root_policies` for this kernel-only stage.
+- `feeds.toml` — adds the sparse `Sm8550Platform` component feed (`kits/Sm8550Platform` inside
+  `UniXNU-sm8550-common`), required by current core's component preflight for Adreno740.
 - `tvos/overlay/` — the tvOS 27.3 profile (from M1) plus tvOS target support in
   `scripts/build-xnu-4k-baseline.sh` and `scripts/build-fileset-release-reference.py`.
 - `.github/workflows/tvos27-m2.yml` — manual workflow; on repositories owned by `UniXNU` it runs on
