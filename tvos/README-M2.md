@@ -48,6 +48,28 @@ tvOS-target code paths, but restore `-miphoneos-version-min=27.0` / `-Wl,-ios_ve
 in `build-xnu-4k-baseline.sh` and `build-fileset-release-reference.py`. This matches how the
 existing macOS target works in UniXNU (same iOS-platform kernel, different XNU target define).
 
+## Run #5: placeholder root policy unblocks ShengUfs compile
+
+Run #5 applied all patches, built the XNU bootstrap records, the corecrypto-14 archives,
+ArmDTPlatform, ArmCpu, libpthread and VirtioMmioBlock, then stopped at `component-ShengUfs`:
+
+`build-sheng-source-storage.py: error: no policy directory for 24K312`
+
+ShengUfs/SourceStorage is built by `build-sheng-source-storage.py`, which requires an
+owner-signed root policy for the selected OS build. The real tvOS 27.3 APFS root image belongs
+to M3, so M2 adds a clearly labeled compile-only placeholder policy:
+`scripts/policies/tvos-27.3-24K312/OS/{manifest.header.bin,trusted-key.bin,verification.json}`.
+It signs a 16 KiB all-zero placeholder file with a throwaway RSA-3072 owner key using the
+VerifiedRoot `tools/manifest.py`; the C verifier checked the signature and all 4 blocks.
+The tvOS profile `[root]` UUID/digest and `[payload.adt].root_match_volume_uuid` point at that
+placeholder, `configs/liuqin_tvos27_defconfig` selects only the single `OS` policy
+(`CONFIG_XNU_SOURCE_STORAGE_POLICIES="OS"`), and the tvOS override of `kernel.archives` passes
+`--policy-dir scripts/policies/tvos-27.3-24K312` instead of the iPadOS policy directory.
+
+**This kernel candidate is for compile/prelink verification only; it is not bootable to the
+real tvOS root until M3 builds the actual root image, signs it with the installation owner key,
+and replaces the placeholder `[root]` values and policy directory.**
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
