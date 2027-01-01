@@ -143,8 +143,13 @@ jobs:
         id: kernel
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          WORK: ${{ steps.check.outputs.work }}
         run: |
           cd UniXNU
+          # Self-hosted runners keep out/... across jobs. XNU compile records embed the target
+          # platform, so drop the previous tvOS XNU objects (and derived Sheng archives) instead of
+          # reusing records made with earlier target flags.
+          rm -rf "$WORK/tree/build/xnu" "$WORK/tree/build/sheng-source-storage" "$WORK/tree/build/sheng-ufs"
           ./unixnu build kernel --os "$UNIXNU_CI_OS"
 
       - name: Collect text logs
