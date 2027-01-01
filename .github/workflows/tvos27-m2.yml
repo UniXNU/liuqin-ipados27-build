@@ -127,6 +127,26 @@ jobs:
           echo "verified synthetic IPSW: $(shasum -a 256 "$dest")"
           echo "UNIXNU_IPSW=$dest" >> "$GITHUB_ENV"
 
+      - name: Fetch Ath12kWifi shared ABI and Linux v7.0.14 ath11k sources
+        run: |
+          rm -rf "$GITHUB_WORKSPACE/ath12k-shared" "$GITHUB_WORKSPACE/linux-ath11k"
+          # Same pinned shared ABI as the iPadOS workflow (matches the 2026-12-04 device driver).
+          git init -q "$GITHUB_WORKSPACE/ath12k-shared"
+          git -C "$GITHUB_WORKSPACE/ath12k-shared" remote add origin https://github.com/UniXNU/Ath12kWifi.git
+          git -C "$GITHUB_WORKSPACE/ath12k-shared" fetch --depth 1 origin 61c3fac122ccfdc54c4adc70eae93c545918928c
+          git -C "$GITHUB_WORKSPACE/ath12k-shared" checkout -q FETCH_HEAD
+          git clone --depth 1 --branch v7.0.14 --filter=blob:none --sparse https://github.com/gregkh/linux.git "$GITHUB_WORKSPACE/linux-ath11k"
+          git -C "$GITHUB_WORKSPACE/linux-ath11k" sparse-checkout set \
+            drivers/net/wireless/ath \
+            drivers/bus/mhi \
+            drivers/soc/qcom \
+            include/linux \
+            include/net \
+            include/uapi/linux \
+            include/kunit \
+            include/crypto \
+            lib
+
       - name: Configure the tvOS build
         id: check
         run: |
@@ -144,6 +164,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           WORK: ${{ steps.check.outputs.work }}
+          LIUQIN_ATH12K_SHARED: ${{ github.workspace }}/ath12k-shared
+          LIUQIN_LINUX_ATH11K: ${{ github.workspace }}/linux-ath11k
         run: |
           cd UniXNU
           # Self-hosted runners keep out/... across jobs. XNU compile records embed the target
