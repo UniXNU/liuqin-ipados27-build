@@ -190,11 +190,15 @@ def filter_lto_kpi_exports(ctx, obj_dir):
     """
     exports = obj_dir / 'all-kpi.exp'
     just = obj_dir / 'justlto.o'
-    if not exports.is_file() or not just.exists():
+    if not exports.is_file():
         return
-    inputs = sorted(just.glob('*.o')) if just.is_dir() else [just]
-    filelist = obj_dir / 'nonltolink.filelist'
-    if filelist.is_file():
+    inputs = []
+    if just.exists():
+        inputs = sorted(just.glob('*.o')) if just.is_dir() else [just]
+    for list_name in ('nonltolink.filelist', 'link.filelist'):
+        filelist = obj_dir / list_name
+        if not filelist.is_file():
+            continue
         for line in filelist.read_text().splitlines():
             path = Path(line.strip())
             if line.strip() and path.is_file():
