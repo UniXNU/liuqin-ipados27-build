@@ -1,1 +1,1 @@
-run25: native __DATA_CONST in __NATIVE_DCONST root segment; built at 2027-01-01T20:50:05.5151245+08:00
+run26: compile-only placeholder adapters use bti/ret stubs without foreign .original targets; built at 2027-01-01T21:06:22.2134137+08:00
