@@ -82,6 +82,19 @@ The workflow now removes `$WORK/tree/build/xnu`, `build/sheng-source-storage` an
 before `unixnu build kernel`, so cached self-hosted runners always regenerate compile records with
 the current target flags. The placeholder policy from the previous section is unchanged.
 
+## Run #7: storage policy accepted; Wi-Fi sources missing
+
+Run #7 on `unixnu-macos-01` cleared the stale XNU objects, reran the bootstrap pass with the
+fixed tvOS target flags, and then built every archive through `component-AppleKeyStoreState`
+(corecrypto-14 x2, ArmDTPlatform, ArmCpu, libpthread, VirtioMmioBlock, **ShengUfs with the
+placeholder tvOS root policy**, RamBlock, Adreno740 kits/accelerator, AppleKeyStoreState).
+
+It stopped at `archive-14-build-liuqin-ath11k`: `RuntimeError: Linux ath11k PCI sources required
+at .../tree`. The iPadOS workflow fetches two external source trees that the tvOS job did not yet
+provision: `UniXNU/Ath12kWifi` at `61c3fac122ccfdc54c4adc70eae93c545918928c` and a sparse checkout
+of `gregkh/linux` tag `v7.0.14`. The tvOS workflow now fetches the same pinned inputs and exports
+`LIUQIN_ATH12K_SHARED` / `LIUQIN_LINUX_ATH11K` to the build step.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
