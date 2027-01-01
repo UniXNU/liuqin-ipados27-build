@@ -869,6 +869,13 @@ if not stamp.exists() or stamp.read_text() != identity:
     stamp.write_text(identity)
 PY
 EXTRA_CFLAGS="$EXTRA_CFLAGS -DXNU_BOOT_PROGRESS=$BOOT_PROGRESS"
+# tvOS fileset layout: DEVELOPMENT LTO normally links with -rdynamic, which exports every
+# global symbol and prevents the LTO final link's -dead_strip from dropping code that was
+# inlined. Link the same way as the RELEASE reference instead: keep only the KPI export list
+# (so kext bindings remain available) and let -dead_strip remove the rest.
+if [ "${XNU_KERNEL_BUILD_LTO:-1}" = 1 ]; then
+  EXTRA_MAKE_ARGS+=("LDFLAGS_NOSTRIP_FLAG=" "LDFLAGS_KERNEL_ONLY_CONFIG_DEVELOPMENTARM64=-Wl,-exported_symbols_list,$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/all-kpi.exp")
+fi
 make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64 \
   MACHINE_CONFIGS=BCM2837 KERNEL_CONFIGS=DEVELOPMENT \
   ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG="$XNU_ARCH_STRING" LARGE_MEMORY_DEFINE=-UARM_LARGE_MEMORY \
