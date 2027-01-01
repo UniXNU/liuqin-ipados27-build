@@ -194,6 +194,15 @@ jobs:
           "$GITHUB_WORKSPACE/rust-bin/rustc" --version
           "$GITHUB_WORKSPACE/rust-bin/cargo" +1.98.0 --version
 
+      - name: Install liuqinPkg firmware overlay
+        run: |
+          set -euo pipefail
+          UNIXNU_UEFI="$GITHUB_WORKSPACE/uefi-sheng" \
+          UNIXNU_DEVICE="$GITHUB_WORKSPACE/device" \
+          python3 device/scripts/prepare-uefi-overlay.py
+          ls -l "$GITHUB_WORKSPACE/uefi-sheng/Resources/Configs/liuqin.toml"
+          ls -ld "$GITHUB_WORKSPACE/uefi-sheng/Platforms/Xiaomi/liuqinPkg"
+
       - name: Build images
         working-directory: device
         env:
