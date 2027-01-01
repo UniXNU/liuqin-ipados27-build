@@ -18,6 +18,21 @@ It does not modify `main` or the existing iPadOS/macOS branches.
   main revision, applies the overlay, downloads/verifies the synthetic IPSW, then runs
   `unixnu defconfig` and `unixnu build kernel --os tvos-27.3-24K312`.
 
+## Branch-local series fix after run #3
+
+Run #3 reached the XNU patch stage and applied the arch/soc/os series plus the first 14
+board patches. `patches/xnu-12377/series` then re-applied two patches that core's arm64e
+series already carries, so `git apply` failed:
+
+- `sheng-wifi-association-event.patch` — same diff as core `native-wifi-association-event.patch`
+  (only adds a prose header); fails at `bsd/kern/kern_event.c:8912`.
+- `memwired-booter-size-accounting.patch` — byte-identical to core's patch of the same name;
+  fails at `osfmk/arm/machine_routines_common.c:1274`.
+
+Both lines are commented out in the branch `patches/xnu-12377/series`; the patch files stay in
+the tree. The full 126-patch plan was then replayed with `git apply` against xnu-12377.121.6
+(`ac9718f`) and applies with zero failures.
+
 ## Outputs
 
 The workflow uploads text logs (`unixnu-liuqin-tvos27-m2-logs-*`) and, on success, the
