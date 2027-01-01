@@ -1,1 +1,1 @@
-run26: compile-only placeholder adapters use bti/ret stubs without foreign .original targets; built at 2027-01-01T21:06:22.2134137+08:00
+run27: overlay Adreno accelerator placeholder stubs; remove last IOAcceleratorES .original targets; built at 2027-01-01T21:22:11.3164626+08:00
