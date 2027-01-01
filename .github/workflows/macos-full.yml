@@ -204,6 +204,9 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x scripts/package.sh
+          export UNIXNU_KERNELCACHE="$HOME/unixnu-runner/caches/out/ipsw/26C5035r/kernelcache.decompressed"
+          echo "KERNELCACHE=$UNIXNU_KERNELCACHE"
+          [ -f "$UNIXNU_KERNELCACHE" ] || { echo "missing original kernelcache $UNIXNU_KERNELCACHE"; exit 1; }
           scripts/package.sh --os macos --page-size 16k --gpu-backend m2v --uefi ../uefi-sheng --data-ramdisk "$GITHUB_WORKSPACE/installer-seed/seed.dbr"
 
       - name: Build installer pack
@@ -211,20 +214,13 @@ jobs:
           set -euo pipefail
           OUTROOT="$HOME/unixnu-runner/caches/out/liuqin/macos-27.3-26C5035r"
           echo "=== output files ==="
-          find "$OUTROOT" -maxdepth 4 -type f 2>/dev/null | sort | head -160 || true
-          BUILD=""
-          for cand in "$OUTROOT/liuqin_macos27" "$OUTROOT/liuqin_macos"; do
-            if [ -f "$cand/userdata/userdata-root.json" ] && [ -f "$cand/userdata/userdata-root.img" ]; then BUILD="$cand"; break; fi
-          done
-          if [ -z "$BUILD" ]; then
-            J=$(find "$OUTROOT" -name userdata-root.json -type f 2>/dev/null | head -n 1 || true)
-            if [ -n "$J" ]; then BUILD=$(dirname "$(dirname "$J")"); fi
-          fi
-          [ -n "$BUILD" ] || { echo "cannot locate userdata-root.json build folder"; exit 1; }
+          find "$OUTROOT/liuqin_macos" -maxdepth 4 -type f 2>/dev/null | sort | head -160 || true
+          BUILD="$OUTROOT/liuqin_macos"
+          for f in "$BUILD/userdata/userdata-root.json" "$BUILD/userdata/userdata-root.img"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
           echo "BUILD=$BUILD"
-          BOOT="$OUTROOT/liuqin_macos27/boot/boot.img"
-          PAYLOAD="$OUTROOT/liuqin_macos27/payload/payload.img"
-          PAYLOADJ="$OUTROOT/liuqin_macos27/payload/payload.json"
+          BOOT="$BUILD/boot/boot.img"
+          PAYLOAD="$BUILD/payload/payload.img"
+          PAYLOADJ="$BUILD/payload/payload.json"
           for f in "$BOOT" "$PAYLOAD" "$PAYLOADJ"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
           BASE="$GITHUB_WORKSPACE/pack-base"
           rm -rf "$BASE" "$GITHUB_WORKSPACE/installer-pack"
@@ -232,7 +228,7 @@ jobs:
           cp "$BOOT" "$BASE/boot.img"
           cp "$PAYLOAD" "$BASE/payload.img"
           cp "$PAYLOADJ" "$BASE/payload.json"
-          KC="$OUTROOT/ipsw/26C5035r/kernelcache.decompressed"
+          KC="$HOME/unixnu-runner/caches/out/ipsw/26C5035r/kernelcache.decompressed"
           [ -f "$KC" ] || { echo "missing $KC"; exit 1; }
           cd "$GITHUB_WORKSPACE/device"
           python3 scripts/make-installer-pack.py "$BUILD" --base "$BASE" --seed "$GITHUB_WORKSPACE/installer-seed" --kernelcache "$KC" --ipsw "https://updates.cdn-apple.com/2026FallSeed/53df7654-4865-4259-8dae-30177b76f104/UniversalMac_27.3_26C5035r_Restore.ipsw" --version "0.4.10-csot120" "$GITHUB_WORKSPACE/installer-pack"
@@ -253,8 +249,9 @@ jobs:
         run: |
           set -euo pipefail
           OUTROOT="$HOME/unixnu-runner/caches/out/liuqin/macos-27.3-26C5035r"
+          rm -rf "$GITHUB_WORKSPACE/artifacts"
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
-          for cand in "$OUTROOT/liuqin_macos27" "$OUTROOT/liuqin_macos"; do
+          for cand in "$OUTROOT/liuqin_macos"; do
             if [ -f "$cand/boot/boot.img" ]; then cp "$cand/boot/boot.img" "$GITHUB_WORKSPACE/artifacts/boot.img"; fi
             if [ -f "$cand/payload/payload.json" ]; then cp "$cand/payload/payload.json" "$GITHUB_WORKSPACE/artifacts/payload.json"; fi
             if [ -f "$cand/payload/payload.img" ]; then cp "$cand/payload/payload.img" "$GITHUB_WORKSPACE/artifacts/payload.img"; fi
