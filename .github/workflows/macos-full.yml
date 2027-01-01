@@ -160,12 +160,25 @@ jobs:
           rustup --version
           rustup toolchain install 1.98.0 --profile minimal --component rust-src
           rustup default 1.98.0
+          TC=$(find "$HOME/.rustup/toolchains" -maxdepth 1 -type d -name '1.98.0-*' | head -n 1)
+          [ -n "$TC" ] && [ -x "$TC/bin/cargo" ] || { echo "Rust 1.98.0 toolchain not found under $HOME/.rustup/toolchains" >&2; exit 1; }
+          echo "RUST_TOOLCHAIN_DIR=$TC"
           mkdir -p "$GITHUB_WORKSPACE/rust-bin"
-          for n in rustc cargo rustup; do ln -sf /opt/homebrew/bin/rustup "$GITHUB_WORKSPACE/rust-bin/$n"; done
+          cat > "$GITHUB_WORKSPACE/rust-bin/cargo" <<EOF
+          #!/bin/bash
+          if [ "\${1:-}" = "+1.98.0" ]; then shift; fi
+          exec "$TC/bin/cargo" "\$@"
+          EOF
+          chmod +x "$GITHUB_WORKSPACE/rust-bin/cargo"
+          ln -sf "$TC/bin/rustc" "$GITHUB_WORKSPACE/rust-bin/rustc"
+          ln -sf "$TC/bin/rustdoc" "$GITHUB_WORKSPACE/rust-bin/rustdoc" 2>/dev/null || true
           echo "$GITHUB_WORKSPACE/rust-bin" >> "$GITHUB_PATH"
           echo "RUSTUP_TOOLCHAIN=1.98.0" >> "$GITHUB_ENV"
-          "$GITHUB_WORKSPACE/rust-bin/rustc" --version
+          echo "RUSTC=$GITHUB_WORKSPACE/rust-bin/rustc" >> "$GITHUB_ENV"
+          echo "RUSTDOC=$GITHUB_WORKSPACE/rust-bin/rustdoc" >> "$GITHUB_ENV"
           "$GITHUB_WORKSPACE/rust-bin/cargo" --version
+          "$GITHUB_WORKSPACE/rust-bin/rustc" --version
+          "$GITHUB_WORKSPACE/rust-bin/cargo" +1.98.0 --version
 
       - name: Build images
         working-directory: device
