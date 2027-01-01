@@ -954,6 +954,11 @@ placeholder_weak_stubs = [
     'native_legacy_surface_plane_element', 'native_legacy_surface_plane_size',
     'qcom_dsi_backlight_set_level', 'sheng_backlight_set_level', 'qcom_dsi_backlight_set_nits',
     'native_ufs_store_readv', 'sheng_sched_has_active_gpu_render', 'sheng_sched_note_gpu_client_thread',
+    'arm64_platform_idle_enter_hook', 'arm64_platform_idle_resume_hook',
+    'native_aks_call_detail', 'native_aks_per_user_not_found', 'native_aks_soft_screen_lock',
+    'native_dpu_query_ubwc_surface', 'native_dpu_retain_ubwc_companion',
+    'native_dpu_set_scanout_slot', 'native_dpu_ubwc_companion_matches', 'native_dpu_ubwc_ready',
+    'native_external_display_active', 'native_legacy_surface_copy_value',
 ]
 if PLACEHOLDER_ABI:
     weak_src = OUT / 'TvosCompileOnlyWeakDefaults.cpp'
@@ -980,6 +985,20 @@ TVOS_WEAK int qcom_dsi_backlight_set_nits(int nits_q16) { return -1; }
 TVOS_WEAK int native_ufs_store_readv(const void *out, unsigned int count) { return -1; }
 TVOS_WEAK bool sheng_sched_has_active_gpu_render(void) { return false; }
 TVOS_WEAK void sheng_sched_note_gpu_client_thread(void) {}
+// Regular (not weak_import) references from newer ArmCpu, NativeKeyStoreEvents.late,
+// and the multi-layer NativeLegacyDisplay.late. Zero defaults keep the compile-only link closed.
+TVOS_WEAK unsigned long long arm64_platform_idle_enter_hook(void) { return 0; }
+TVOS_WEAK unsigned long long arm64_platform_idle_resume_hook(void) { return 0; }
+TVOS_WEAK unsigned long long native_aks_call_detail(void) { return 0; }
+TVOS_WEAK unsigned long long native_aks_per_user_not_found(void) { return 0; }
+TVOS_WEAK unsigned long long native_aks_soft_screen_lock(void) { return 0; }
+TVOS_WEAK unsigned long long native_dpu_query_ubwc_surface(void) { return 0; }
+TVOS_WEAK unsigned long long native_dpu_retain_ubwc_companion(void) { return 0; }
+TVOS_WEAK unsigned long long native_dpu_set_scanout_slot(void) { return 0; }
+TVOS_WEAK unsigned long long native_dpu_ubwc_companion_matches(void) { return 0; }
+TVOS_WEAK unsigned long long native_dpu_ubwc_ready(void) { return 0; }
+TVOS_WEAK unsigned long long native_external_display_active(void) { return 0; }
+TVOS_WEAK unsigned long long native_legacy_surface_copy_value(void) { return 0; }
 #undef TVOS_WEAK
 }
 ''')
