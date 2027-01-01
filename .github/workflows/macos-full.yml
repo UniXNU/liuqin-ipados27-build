@@ -196,7 +196,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x scripts/package.sh
-          scripts/package.sh --os macos --page-size 16k --gpu-backend m2v --uefi ../uefi-sheng
+          scripts/package.sh --os macos --page-size 16k --gpu-backend m2v --uefi ../uefi-sheng --data-ramdisk "$GITHUB_WORKSPACE/installer-seed/seed.dbr"
 
       - name: Build installer pack
         run: |
