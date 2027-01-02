@@ -1,1 +1,1 @@
-run-m3b-4: pass --os tvos-27.3-24K312 to build package/firmware/bootimg so WorkDir stays out/liuqin/tvos-27.3-24K312; trigger at 2027-01-02T15:53:22.1084435+08:00
+run-m3b-5: parse Apple ADT binary with little-endian reader in validation; always upload kernel/boot artifacts; trigger at 2027-01-02T16:37:21.7836701+08:00
