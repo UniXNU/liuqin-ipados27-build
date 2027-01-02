@@ -259,6 +259,20 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf "$GITHUB_WORKSPACE/m3b-report"
+          if ! command -v fdtput >/dev/null 2>&1 || ! command -v fdtget >/dev/null 2>&1; then
+            FDT_FALLBACK="$RUNNER_TEMP/fdt-fallback"
+            rm -rf "$FDT_FALLBACK"
+            mkdir -p "$FDT_FALLBACK"
+            cp "$UNIXNU_DEVICE/scripts/ci-fdt-tools.py" "$FDT_FALLBACK/ci-fdt-tools.py"
+            for fdt_tool in fdtput fdtget; do
+              printf '#!/bin/sh\nexec python3 "%s/ci-fdt-tools.py" %s "$@"\n' "$FDT_FALLBACK" "$fdt_tool" > "$FDT_FALLBACK/$fdt_tool"
+              chmod +x "$FDT_FALLBACK/$fdt_tool"
+            done
+            export PATH="$FDT_FALLBACK:$PATH"
+            echo "fdtput/fdtget fallback enabled: $(command -v fdtput) $(command -v fdtget)"
+          else
+            echo "fdtput/fdtget from runner: $(command -v fdtput) $(command -v fdtget)"
+          fi
           cd UniXNU
           CHIP="${UNIXNU_UNIQUE_CHIP_ID:-0x84750A0B0C0D0001}"
           if [ -n "${UNIXNU_UNIQUE_CHIP_ID:-}" ]; then echo "unique-chip-id source: repository secret"; else echo "unique-chip-id source: org workflow fallback 0x84750A0B0C0D0001"; fi
