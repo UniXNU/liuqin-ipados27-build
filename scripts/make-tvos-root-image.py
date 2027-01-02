@@ -206,12 +206,43 @@ def main():
     work_image.parent.mkdir(parents=True, exist_ok=True)
     if work_image.exists():
         work_image.unlink()
-    cmd = []
+    base_cmd = []
     if sudo:
-        cmd += ['sudo', '-n']
-    cmd += ['hdiutil', 'create', '-size', f'{args.size_gib}g', '-fs', args.filesystem,
-            '-volname', args.volume_name, '-srcfolder', str(tree), '-format', 'UDRW', '-ov', str(work_image)]
-    run(cmd)
+        base_cmd += ['sudo', '-n']
+    base_cmd += ['hdiutil', 'create', '-fs', args.filesystem, '-volname', args.volume_name,
+                 '-srcfolder', str(tree), '-format', 'UDRW', '-ov', str(work_image)]
+    filesystems = [args.filesystem]
+    if args.filesystem == 'APFSX':
+        filesystems.append('APFS')
+    candidates = []
+    for filesystem in filesystems:
+        # hdiutil -srcfolder normally estimates its own size; try the explicit
+        # size first, then the documented srcfolder-only form.
+        sized = [str(x) for x in base_cmd]
+        sized[sized.index('-fs') + 1] = filesystem
+        candidates.append(sized[:4] + ['-size', f'{args.size_gib}g'] + sized[4:])
+        candidates.append(sized)
+    created = False
+    errors = []
+    for cmd in candidates:
+        run_show = ' '.join(shlex.quote(str(x)) for x in cmd)
+        log('+ ' + run_show)
+        result = subprocess.run([str(x) for x in cmd], capture_output=True, text=True)
+        if result.stdout.strip():
+            print(result.stdout.strip(), flush=True)
+        if result.stderr.strip():
+            print(result.stderr.strip(), flush=True)
+        if result.returncode == 0:
+            created = True
+            break
+        errors.append(f'{run_show}: exit {result.returncode}: {result.stderr.strip()[-400:]}')
+        if work_image.exists():
+            try:
+                work_image.unlink()
+            except OSError:
+                pass
+    if not created:
+        raise SystemExit('all hdiutil create variants failed:\n' + '\n'.join(errors))
     if sudo:
         run(['sudo', '-n', 'chown', str(os.getuid()) + ':' + str(os.getgid()), str(work_image)])
 
