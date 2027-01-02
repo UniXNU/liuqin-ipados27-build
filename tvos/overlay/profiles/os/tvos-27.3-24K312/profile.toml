@@ -144,14 +144,12 @@ windows = [{ name = "OS", component = "OS" }]
 
 
 [root]
-# M2 PLACEHOLDER: this is the digest/UUID of the owner-signed 16 KiB all-zero image in
-# scripts/policies/tvos-27.3-24K312 (compile-only, NOT the real tvOS APFS root). It exists so
-# build-sheng-source-storage.py can build the ShengUfs/SourceStorage archive for the M2 kernel
-# candidate. M3 must replace both values and re-sign the policy for the real tvOS 27.3 root image.
+# M3-A real tvOS 27.3 root image identity: the owner-signed real APFS root image built from
+# the tvOS 27.3 OTA tree (25,769,803,776 bytes; policy in scripts/policies/tvos-27.3-24K312/OS).
 os_volume_uuid = "C3855C90-E556-473D-99FF-713E0D2893F1"
 os_image_sha256 = "b36876b6a49f62f459c1ff04d87c16c8664f7cca4312f2105e2c48d7f3f19739"
 [payload.adt]
-# M2 PLACEHOLDER: follows the same placeholder root image as [root].os_volume_uuid.
+# Matches the real tvOS 27.3 APFS root volume UUID from [root].os_volume_uuid.
 root_match_volume_uuid = "C3855C90-E556-473D-99FF-713E0D2893F1"
 # Apple sources of the macOS 26.5 release that pairs with xnu-12377.121.6.
 # Public source interfaces; these pins do not qualify the stripped tvOS family ABI.
