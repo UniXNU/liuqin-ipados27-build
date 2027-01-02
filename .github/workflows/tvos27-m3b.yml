@@ -199,7 +199,8 @@ jobs:
           assert payload.get('runtime') is None, payload.get('runtime')
           assert payload.get('skip_setup_tool') is None
           assert payload.get('root_policies') == '{tree}/build/sheng-source-storage/root-policies.bin'
-          assert payload['adt']['chip_id'] == '33040', payload['adt']
+          assert payload['adt']['chip_id'] == '8110', payload['adt']
+          assert int(payload['adt']['chip_id'], 16) == 33040
           assert payload['adt']['root_match_volume_uuid'] == 'C3855C90-E556-473D-99FF-713E0D2893F1'
           assert adt['root']['string']['model'] == 'AppleTV14,1'
           assert adt['root']['string']['compatible'] == 'J255AP'
