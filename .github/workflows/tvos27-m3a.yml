@@ -147,7 +147,7 @@ jobs:
           root="$GITHUB_WORKSPACE/tvos-m3-work"
           ota="$root/tvos27.3_24K312.aea"
           dest="$root/DEST"
-          rm -rf "$dest"
+          sudo -n rm -rf "$dest" 2>/dev/null || rm -rf "$dest"
           mkdir -p "$dest"
           idroid/build/host/fwprep ota "$ota" "$dest" DeviceTree.j255ap.im4p > "$root/fwprep-ota.log" 2>&1
           tail -n 40 "$root/fwprep-ota.log"
@@ -284,6 +284,6 @@ jobs:
         run: |
           rm -f "$GITHUB_WORKSPACE/tvos-m3-work/tvos27.3_24K312.aea"
           rm -f "$GITHUB_WORKSPACE/tvos-m3-work/OS.raw.img" "$GITHUB_WORKSPACE/tvos-m3-work/OS.raw.img.partial"
-          rm -f "$GITHUB_WORKSPACE/tvos-m3-work/OS.work.dmg"
-          rm -rf "$GITHUB_WORKSPACE/idroid" "$GITHUB_WORKSPACE/tvos-m3-work/DEST"
+          sudo -n rm -f "$GITHUB_WORKSPACE/tvos-m3-work/OS.work.dmg" 2>/dev/null || rm -f "$GITHUB_WORKSPACE/tvos-m3-work/OS.work.dmg"
+          sudo -n rm -rf "$GITHUB_WORKSPACE/idroid" "$GITHUB_WORKSPACE/tvos-m3-work/DEST" 2>/dev/null || rm -rf "$GITHUB_WORKSPACE/idroid" "$GITHUB_WORKSPACE/tvos-m3-work/DEST"
           df -h "$GITHUB_WORKSPACE" || true
