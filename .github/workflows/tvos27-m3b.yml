@@ -291,9 +291,49 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE/UniXNU/scripts" python3 - "$GITHUB_WORKSPACE/m3b-report" <<'PY'
           import hashlib, json, struct, sys, uuid
           from pathlib import Path
-          from unixnu.devicetree import read_fdt
           report = Path(sys.argv[1])
-          root = read_fdt((report / 'kernel.macho.adt').read_bytes())
+
+          class AdtNode:
+              def __init__(self, properties, children):
+                  self.properties = properties
+                  self.children = children
+                  self.name = properties.get('name', b'').split(b'\0', 1)[0].decode()
+
+              def strings(self, key):
+                  raw = self.properties.get(key, b'')
+                  assert not raw or raw.endswith(b'\0'), (self.name, key)
+                  return [value.decode() for value in raw.rstrip(b'\0').split(b'\0')] if raw else []
+
+          def read_adt(blob):
+              """Parse the little-endian Apple ADT node encoding emitted by unixnu.devicetree.node."""
+              cursor = 0
+
+              def take(length):
+                  nonlocal cursor
+                  assert length >= 0 and cursor + length <= len(blob), ('truncated ADT', cursor, length)
+                  chunk = blob[cursor:cursor + length]
+                  cursor += length
+                  return chunk
+
+              def read_node():
+                  prop_count, child_count = struct.unpack('<II', take(8))
+                  assert prop_count < 100000 and child_count < 100000, (prop_count, child_count)
+                  properties = {}
+                  for _ in range(prop_count):
+                      raw_name, length = struct.unpack('<32sI', take(36))
+                      name = raw_name.split(b'\0', 1)[0].decode()
+                      value = take(length)
+                      take((-length) % 4)
+                      assert name not in properties, ('duplicate ADT property', name)
+                      properties[name] = value
+                  return AdtNode(properties, [read_node() for _ in range(child_count)])
+
+              result = read_node()
+              assert cursor == len(blob), ('trailing ADT bytes', cursor, len(blob))
+              return result
+
+          root = read_adt((report / 'kernel.macho.adt').read_bytes())
+          assert root.name == 'device-tree', root.name
           by_name = {child.name: child for child in root.children}
           assert root.strings('model') == ['AppleTV14,1'], root.strings('model')
           assert root.strings('compatible')[0] == 'J255AP', root.strings('compatible')
@@ -374,7 +414,7 @@ jobs:
           retention-days: 14
 
       - name: Upload kernel and prelink records
-        if: steps.kernel.outcome == 'success'
+        if: always() && steps.kernel.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unixnu-liuqin-tvos27-m3b-kernel-${{ github.run_attempt }}
@@ -386,7 +426,7 @@ jobs:
           retention-days: 14
 
       - name: Upload boot image, payload and identity reports
-        if: steps.boot.outcome == 'success'
+        if: always() && steps.boot.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unixnu-liuqin-tvos27-m3b-boot-${{ github.run_attempt }}
