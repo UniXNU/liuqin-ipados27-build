@@ -72,15 +72,32 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Install host tools
+      - name: Prepare host tools
         run: |
-          brew install go openssl@3 python@3.13
-          echo "$(brew --prefix python@3.13)/bin" >> "$GITHUB_PATH"
-          python3 --version
-          go version
+          set -euo pipefail
           sw_vers
           uname -m
+          python3 --version
           xcrun --sdk macosx --show-sdk-version
+          echo "$(brew --prefix openssl@3)" > "$RUNNER_TEMP/openssl-prefix.txt"
+          test -f "$(brew --prefix openssl@3)/include/openssl/evp.h"
+          if ! command -v go >/dev/null 2>&1; then
+            go_arch=$(uname -m)
+            case "$go_arch" in
+              x86_64) go_arch=amd64 ;;
+              arm64) go_arch=arm64 ;;
+              *) echo "::error::unsupported Go arch $go_arch"; exit 1 ;;
+            esac
+            rm -rf "$RUNNER_TEMP/go-toolchain" "$RUNNER_TEMP/go.tar.gz"
+            curl -fSL --connect-timeout 30 --retry 3 -o "$RUNNER_TEMP/go.tar.gz" \
+              "https://go.dev/dl/go1.26.0.darwin-${go_arch}.tar.gz"
+            mkdir -p "$RUNNER_TEMP/go-toolchain"
+            tar -C "$RUNNER_TEMP/go-toolchain" --strip-components=1 -xzf "$RUNNER_TEMP/go.tar.gz"
+            rm -f "$RUNNER_TEMP/go.tar.gz"
+            echo "$RUNNER_TEMP/go-toolchain/bin" >> "$GITHUB_PATH"
+            export PATH="$RUNNER_TEMP/go-toolchain/bin:$PATH"
+          fi
+          go version
           df -h "$GITHUB_WORKSPACE"
 
       - name: Build iDroid host fwprep
