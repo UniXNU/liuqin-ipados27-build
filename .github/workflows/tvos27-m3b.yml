@@ -1,0 +1,400 @@
+name: tvOS 27.3 M3-B (liuqin, kernel + payload + boot.img)
+
+# Stage M3-B for Xiaomi Pad 6 Pro (liuqin, SM8475) tvOS 27.3 (AppleTV14,1 / J255AP / 24K312):
+#   real 27.3 root profile/policy (M3-A) -> single-OS XNU kernel -> payload (ADT + VROOTB01)
+#   -> UEFI firmware package -> Android boot.img. Host-only build; nothing is flashed or written to a device.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - tvos27-m2
+    paths:
+      - tvos/trigger-m3b.txt
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: liuqin-tvos27-m3b-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ENV_HINTS: 1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ${{ github.repository_owner == 'UniXNU' && 'unixnu' || 'macos-26' }}
+    timeout-minutes: 360
+    env:
+      UNIXNU_DEVICE: ${{ github.workspace }}/device
+      UNIXNU_UEFI: ${{ github.workspace }}/uefi-sheng
+      UNIXNU_CI_OS: tvos-27.3-24K312
+    steps:
+      - name: Select Xcode 26
+        run: |
+          xcode="${XCODE_VERSION:-26.6}"
+          if [ -d "/Applications/Xcode_${xcode}.app/Contents/Developer" ]; then
+            selected="/Applications/Xcode_${xcode}.app/Contents/Developer"
+          else
+            selected=$(ls -d /Applications/Xcode*.app/Contents/Developer 2>/dev/null | sort -V | tail -n 1 || true)
+          fi
+          if [ -z "$selected" ] || [ ! -d "$selected" ]; then
+            echo "::error::No Xcode installation found under /Applications"
+            ls -d /Applications/Xcode*.app 2>/dev/null || true
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$selected" >> "$GITHUB_ENV"
+          echo "Selected $selected"
+
+      - name: Check out the device branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: device
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Check out UniXNU core at the qualified main revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 042e974199c8ca7f9af467aee1d818d1f9a3bbd5
+          path: UniXNU
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Apply the tvOS 27.3 profile and script overlay
+        run: |
+          cp -a device/tvos/overlay/. UniXNU/
+          chmod +x UniXNU/scripts/build-xnu-4k-baseline.sh
+          ln -sfn "$GITHUB_WORKSPACE/device/soc/sm8475" "$GITHUB_WORKSPACE/UniXNU-sm8475-common"
+          ls -l device/scripts/policies/tvos-27.3-24K312/OS
+          git -C UniXNU status --short
+
+      - name: Check out UniXNU/uefi-sheng
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: UniXNU/uefi-sheng
+          ref: b303410c8e401fc9419ae65a024356ed09a438ef
+          path: uefi-sheng
+          persist-credentials: false
+
+      - name: Initialize uefi-sheng submodules (excluding Binaries)
+        working-directory: uefi-sheng
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\r\n')
+          echo "::add-mask::$auth"
+          GITHUB_AUTH_HEADER="AUTHORIZATION: basic $auth" \
+            git --config-env=http.https://github.com/.extraheader=GITHUB_AUTH_HEADER \
+            submodule update --init --depth 1 -- \
+            Common/Mu Common/Mu_OEM_Sample Mu_Basecore Silicium-ACPI \
+            Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl
+
+      - name: Install liuqinPkg firmware overlay
+        run: |
+          python3 device/scripts/prepare-uefi-overlay.py
+          test -f uefi-sheng/Platforms/Xiaomi/liuqinPkg/liuqin.dsc
+          test -f uefi-sheng/Resources/Configs/liuqin.toml
+
+      - name: Install host tools
+        run: |
+          brew install llvm lld mtools dtc cmake ninja pkgconf bison rustup zstd openssl@3 blacktop/tap/ipsw
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+          if ! command -v unifdef >/dev/null; then
+            brew install unifdef
+            echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
+          fi
+          if [ -d "$(brew --prefix rustup)/bin" ]; then
+            echo "$(brew --prefix rustup)/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Report the runner toolchain
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk iphoneos --find mig
+          clang --version | head -n 1
+          "$(brew --prefix llvm)/bin/clang" --version | head -n 1
+          python3 --version
+          missing=0
+          for tool in git make clang cmake ninja pkg-config bison unifdef ld.lld mformat mcopy dtc zstd ipsw xcodebuild; do
+            path=$(command -v "$tool" || true)
+            printf '%-10s %s\n' "$tool" "${path:-MISSING}"
+            [ -n "$path" ] || missing=1
+          done
+          df -h "$GITHUB_WORKSPACE"
+          exit "$missing"
+
+      - name: Fetch the synthetic tvOS 27.3 IPSW
+        run: |
+          dest="$RUNNER_TEMP/tvos-27.3-24K312-synthetic.ipsw"
+          url="https://aka.doubaocdn.com/s/fxSgrBHUAx"
+          expected="772d1818007b99a213e25146f41a319e013c4bffd8883c123c499f983196f99e"
+          rm -f "$dest"
+          ok=0
+          for attempt in $(seq 1 40); do
+            size=$(stat -f%z "$dest" 2>/dev/null || echo 0)
+            if [ "$size" -gt 20758230 ]; then rm -f "$dest"; fi
+            curl -sSL --connect-timeout 30 --retry 2 -C - -o "$dest" "$url" || true
+            got=$(shasum -a 256 "$dest" 2>/dev/null | awk '{print $1}')
+            if [ "$got" = "$expected" ]; then ok=1; break; fi
+            echo "attempt $attempt: $(stat -f%z "$dest" 2>/dev/null || echo 0) bytes"
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then
+            echo "::error::could not download or verify synthetic tvOS IPSW"
+            exit 1
+          fi
+          echo "verified synthetic IPSW: $(shasum -a 256 "$dest")"
+          echo "UNIXNU_IPSW=$dest" >> "$GITHUB_ENV"
+
+      - name: Fetch Ath12kWifi shared ABI and Linux v7.0.14 ath11k sources
+        run: |
+          rm -rf "$GITHUB_WORKSPACE/ath12k-shared" "$GITHUB_WORKSPACE/linux-ath11k"
+          git init -q "$GITHUB_WORKSPACE/ath12k-shared"
+          git -C "$GITHUB_WORKSPACE/ath12k-shared" remote add origin https://github.com/UniXNU/Ath12kWifi.git
+          git -C "$GITHUB_WORKSPACE/ath12k-shared" fetch --depth 1 origin 61c3fac122ccfdc54c4adc70eae93c545918928c
+          git -C "$GITHUB_WORKSPACE/ath12k-shared" checkout -q FETCH_HEAD
+          git clone --depth 1 --branch v7.0.14 --filter=blob:none --sparse https://github.com/gregkh/linux.git "$GITHUB_WORKSPACE/linux-ath11k"
+          git -C "$GITHUB_WORKSPACE/linux-ath11k" sparse-checkout set \
+            drivers/net/wireless/ath \
+            drivers/bus/mhi \
+            drivers/soc/qcom \
+            include/linux \
+            include/net \
+            include/uapi/linux \
+            include/kunit \
+            include/crypto \
+            lib
+
+      - name: Configure the tvOS build
+        id: check
+        run: |
+          [ -f device/board.toml ] || { echo "::error::device/board.toml missing"; exit 1; }
+          [ -f device/configs/liuqin_tvos27_defconfig ] || { echo "::error::tvOS defconfig missing"; exit 1; }
+          [ -f device/scripts/policies/tvos-27.3-24K312/OS/manifest.header.bin ] || { echo "::error::real tvOS policy header missing"; exit 1; }
+          cd UniXNU
+          ./unixnu defconfig liuqin_tvos27_defconfig --os "$UNIXNU_CI_OS"
+          ./unixnu status --json --os "$UNIXNU_CI_OS" > "$RUNNER_TEMP/status.json"
+          WORK=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["output"])' "$RUNNER_TEMP/status.json")
+          echo "work=$WORK" >> "$GITHUB_OUTPUT"
+          echo "tvOS build work directory: $WORK"
+          python3 - "$RUNNER_TEMP/status.json" <<'PY'
+          import json, sys
+          board = json.load(open(sys.argv[1]))['board']
+          payload = board['payload']
+          adt = board['adt']
+          assert payload.get('runtime') is None, payload.get('runtime')
+          assert payload.get('skip_setup_tool') is None
+          assert payload.get('root_policies') == '{tree}/build/sheng-source-storage/root-policies.bin'
+          assert payload['adt']['chip_id'] == '33040', payload['adt']
+          assert payload['adt']['root_match_volume_uuid'] == 'C3855C90-E556-473D-99FF-713E0D2893F1'
+          assert adt['root']['string']['model'] == 'AppleTV14,1'
+          assert adt['root']['string']['compatible'] == 'J255AP'
+          assert 'model' not in adt['product']['string'], adt['product']['string']
+          assert adt['product']['string']['artwork-display-gamut'] == 'P3'
+          assert 'thin-bezel' not in adt['product']['u32']
+          assert adt['defaults']['u32']['kern.maxvnodes'] == 5700
+          assert adt['chosen']['bytes']['boot-manifest-hash'] == '00' * 48
+          args = payload['kernel_args']
+          assert 'native-source-storage=1' in args and 'native-ufs-root=1' in args
+          assert 'log=0' in args and 'data-persist=2' not in args and 'gpu-addon=1' not in args
+          assert 'aks=1' not in args and 'aks-sls=3' not in args
+          assert len(' '.join(args)) <= 1000
+          print('merged M3-B identity/args validated:', len(args), 'args,', len(' '.join(args)), 'chars')
+          PY
+
+      - name: Build tvOS 27.3 kernel and prelink
+        id: kernel
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WORK: ${{ steps.check.outputs.work }}
+          LIUQIN_ATH12K_SHARED: ${{ github.workspace }}/ath12k-shared
+          LIUQIN_LINUX_ATH11K: ${{ github.workspace }}/linux-ath11k
+          LIUQIN_ALLOW_IPADOS_ABI_PLACEHOLDER: '1'
+        run: |
+          set -euo pipefail
+          cd UniXNU
+          rm -rf "$WORK/tree/build/xnu" "$WORK/tree/build/sheng-source-storage" "$WORK/tree/build/sheng-ufs"
+          ./unixnu build kernel --os "$UNIXNU_CI_OS"
+          test -f "$WORK/kernel/kernel.macho"
+          test -f "$WORK/tree/build/sheng-source-storage/root-policies.bin"
+          ls -l "$WORK/kernel/kernel.macho" "$WORK/tree/build/sheng-source-storage/root-policies.bin"
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Validate generated root-policy bundle
+        env:
+          WORK: ${{ steps.check.outputs.work }}
+        run: |
+          python3 - "$WORK/tree/build/sheng-source-storage/root-policies.bin" <<'PY'
+          import hashlib, struct, sys
+          blob = open(sys.argv[1], 'rb').read()
+          magic, version, count, total = struct.unpack_from('<8sQQQ', blob, 0)
+          assert magic == b'VROOTB01' and version == 1 and count == 1 and total == len(blob), (magic, version, count, total, len(blob))
+          offset, length = struct.unpack_from('<QQ', blob, 32)
+          manifest = blob[offset:offset + length]
+          assert offset == 48 and length == 544 and len(manifest) == 544
+          assert manifest[56:88].hex() == 'b36876b6a49f62f459c1ff04d87c16c8664f7cca4312f2105e2c48d7f3f19739'
+          print('root-policies.bin:', len(blob), 'bytes, sha256', hashlib.sha256(blob).hexdigest(), 'manifest header sha', hashlib.sha256(manifest).hexdigest())
+          PY
+
+      - name: Build payload, ADT and boot.img
+        id: boot
+        env:
+          WORK: ${{ steps.check.outputs.work }}
+          UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+        run: |
+          set -euo pipefail
+          rm -rf "$GITHUB_WORKSPACE/m3b-report"
+          cd UniXNU
+          CHIP="${UNIXNU_UNIQUE_CHIP_ID:-0x84750A0B0C0D0001}"
+          if [ -n "${UNIXNU_UNIQUE_CHIP_ID:-}" ]; then echo "unique-chip-id source: repository secret"; else echo "unique-chip-id source: org workflow fallback 0x84750A0B0C0D0001"; fi
+          ./unixnu build payload --os "$UNIXNU_CI_OS" --uefi ../uefi-sheng --unique-chip-id "$CHIP"
+          ./unixnu build package -D ../device
+          ./unixnu build firmware -D ../device --uefi ../uefi-sheng
+          ./unixnu bootimg -D ../device --uefi ../uefi-sheng --dtb ../device/build/liuqin/liuqin.dtb
+          test -f "$WORK/boot/boot.img"
+          test -f "$WORK/payload/payload.json"
+          test -f "$WORK/boot/boot.json"
+          mkdir -p "$GITHUB_WORKSPACE/m3b-report"
+          cp "$WORK/boot/boot.img" "$GITHUB_WORKSPACE/m3b-report/boot.img"
+          cp "$WORK/boot/boot.json" "$GITHUB_WORKSPACE/m3b-report/boot.json"
+          cp "$WORK/payload/payload.json" "$GITHUB_WORKSPACE/m3b-report/payload.json"
+          cp "$WORK/kernel/kernel.json" "$GITHUB_WORKSPACE/m3b-report/kernel.json"
+          cp "$WORK/kernel/kernel.map.json" "$GITHUB_WORKSPACE/m3b-report/kernel.map.json"
+          cp "$WORK/tree/build/sheng-source-storage/root-policies.bin" "$GITHUB_WORKSPACE/m3b-report/root-policies.bin"
+          cp "$RUNNER_TEMP/status.json" "$GITHUB_WORKSPACE/m3b-report/merged-status.json"
+          MTOOLS_SKIP_CHECK=1 mcopy -i "$WORK/payload/payload.img" "::/EFI/UniXNU/Payloads/kernel.macho.adt" "$GITHUB_WORKSPACE/m3b-report/kernel.macho.adt"
+          MTOOLS_SKIP_CHECK=1 mcopy -i "$WORK/payload/payload.img" "::/EFI/UniXNU/Payloads/kernel.macho.vroot" "$GITHUB_WORKSPACE/m3b-report/kernel.macho.vroot"
+          MTOOLS_SKIP_CHECK=1 mcopy -i "$WORK/payload/payload.img" "::/EFI/UniXNU/unixnu.toml" "$GITHUB_WORKSPACE/m3b-report/unixnu.toml"
+          ls -lh "$GITHUB_WORKSPACE/m3b-report"
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Validate ADT identity and boot artifacts
+        env:
+          WORK: ${{ steps.check.outputs.work }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE/UniXNU/scripts" python3 - "$GITHUB_WORKSPACE/m3b-report" <<'PY'
+          import hashlib, json, struct, sys, uuid
+          from pathlib import Path
+          from unixnu.devicetree import read_fdt
+          report = Path(sys.argv[1])
+          root = read_fdt((report / 'kernel.macho.adt').read_bytes())
+          by_name = {child.name: child for child in root.children}
+          assert root.strings('model') == ['AppleTV14,1'], root.strings('model')
+          assert root.strings('compatible')[0] == 'J255AP', root.strings('compatible')
+          product = by_name['product']
+          assert product.strings('product-name') == ['Apple TV 4K (3rd generation)']
+          assert product.strings('artwork-device-idiom') == ['tv']
+          assert product.strings('artwork-display-gamut') == ['P3']
+          assert 'model' not in product.properties
+          assert 'thin-bezel' not in product.properties
+          assert struct.unpack('<I', product.properties['artwork-device-subtype'])[0] == 3840
+          defaults = by_name['defaults']
+          assert struct.unpack('<I', defaults.properties['kern.maxvnodes'])[0] == 5700
+          chosen = by_name['chosen']
+          assert struct.unpack('<I', chosen.properties['chip-id'])[0] == 33040
+          assert struct.unpack('<Q', chosen.properties['unique-chip-id'])[0] != 0
+          assert chosen.properties['boot-manifest-hash'] == bytes(48)
+          assert b'C3855C90-E556-473D-99FF-713E0D2893F1' in chosen.properties['root-matching']
+          memmap = {child.name: child for child in chosen.children}['memory-map']
+          assert 'RootPolicies' in memmap.properties and len(memmap.properties['RootPolicies']) == 16
+          assert 'PackedRAMDisk' not in memmap.properties and 'GpuAddon' not in memmap.properties
+          vroot = (report / 'kernel.macho.vroot').read_bytes()
+          bundle = (report / 'root-policies.bin').read_bytes()
+          assert vroot == bundle and vroot[:8] == b'VROOTB01' and len(vroot) == 592
+          boot = (report / 'boot.img').read_bytes()
+          payload = json.loads((report / 'payload.json').read_text())
+          kernel = json.loads((report / 'kernel.json').read_text())
+          boot_json = json.loads((report / 'boot.json').read_text())
+          summary = {
+            'boot_img_bytes': len(boot),
+            'boot_img_sha256': hashlib.sha256(boot).hexdigest(),
+            'adt_sha256': hashlib.sha256((report / 'kernel.macho.adt').read_bytes()).hexdigest(),
+            'vroot_sha256': hashlib.sha256(vroot).hexdigest(),
+            'kernel_sha256': payload.get('kernel_sha256'),
+            'kernel_args': payload.get('kernel_args'),
+            'payload_sha256': payload.get('payload_sha256'),
+            'boot_json_sha256': hashlib.sha256((report / 'boot.json').read_bytes()).hexdigest(),
+            'kernel_json_sha256': hashlib.sha256((report / 'kernel.json').read_bytes()).hexdigest(),
+            'adt_validation': {'model': 'AppleTV14,1', 'compatible_first': 'J255AP', 'chip_id': 33040,
+                               'root_match_volume_uuid': 'C3855C90-E556-473D-99FF-713E0D2893F1',
+                               'boot_manifest_hash_bytes': 48, 'root_policies_mapping': True},
+          }
+          (report / 'm3b-summary.json').write_text(json.dumps(summary, indent=2) + '\n')
+          print(json.dumps(summary, indent=2))
+          assert len(boot) <= 224 * 1024 * 1024, len(boot)
+          PY
+
+      - name: Collect text logs
+        if: always() && steps.check.outcome == 'success'
+        env:
+          WORK: ${{ steps.check.outputs.work }}
+        run: |
+          python3 - <<'PY'
+          import os, re, shutil
+          from pathlib import Path
+          source = Path(os.environ['WORK']) / 'logs'
+          target = Path(os.environ['RUNNER_TEMP']) / 'public-logs'
+          shutil.rmtree(target, ignore_errors=True)
+          target.mkdir(parents=True)
+          count = 0
+          for path in sorted(source.glob('*.log')) if source.is_dir() else []:
+              data = path.read_bytes()
+              if b'\0' in data:
+                  continue
+              text = data.decode('utf-8', 'replace')
+              text = re.sub(r'https?://[^\s"\']*[?&](?:token|sig|signature|key|X-Amz-Signature)=[^\s"\']*', '***', text, flags=re.I)
+              (target / path.name).write_text(text)
+              count += 1
+          print(f'{count} text logs staged')
+          PY
+
+      - name: Upload build logs
+        if: always() && steps.check.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unixnu-liuqin-tvos27-m3b-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/public-logs/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload kernel and prelink records
+        if: steps.kernel.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unixnu-liuqin-tvos27-m3b-kernel-${{ github.run_attempt }}
+          path: |
+            ${{ steps.check.outputs.work }}/kernel/kernel.macho
+            ${{ steps.check.outputs.work }}/kernel/kernel.json
+            ${{ steps.check.outputs.work }}/kernel/kernel.map.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload boot image, payload and identity reports
+        if: steps.boot.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unixnu-liuqin-tvos27-m3b-boot-${{ github.run_attempt }}
+          path: ${{ github.workspace }}/m3b-report/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Clean up downloads from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/tvos-27.3-24K312-synthetic.ipsw" "$RUNNER_TEMP/status.json"
+          rm -rf UniXNU/out/ipsw
