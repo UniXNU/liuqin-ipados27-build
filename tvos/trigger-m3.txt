@@ -1,1 +1,1 @@
-run-m3a-1: real APFS root image + owner root policy; built at 2027-01-02T13:53:50.1226956+08:00
+run-m3a-2: bootstrap Go 1.26.0 tarball, keep host Python/OpenSSL; built at 2027-01-02T14:04:10.7663613+08:00
