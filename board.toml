@@ -413,7 +413,8 @@ kernel_args = [
 
 [os_overrides."tvos-27.3-24K312".payload.adt]
 # AppleTV14,1 platform chip id from the tvOS 27.3 OTA BuildManifest/DeviceTree audit.
-chip_id = "33040"
+# devicetree.py parses payload.adt.chip_id as HEX; 0x8110 is the audit's decimal 33040.
+chip_id = "8110"
 
 [os_overrides."tvos-27.3-24K312".adt.product.string]
 artwork-display-gamut = "P3"
