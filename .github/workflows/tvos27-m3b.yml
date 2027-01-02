@@ -263,9 +263,9 @@ jobs:
           CHIP="${UNIXNU_UNIQUE_CHIP_ID:-0x84750A0B0C0D0001}"
           if [ -n "${UNIXNU_UNIQUE_CHIP_ID:-}" ]; then echo "unique-chip-id source: repository secret"; else echo "unique-chip-id source: org workflow fallback 0x84750A0B0C0D0001"; fi
           ./unixnu build payload --os "$UNIXNU_CI_OS" --uefi ../uefi-sheng --unique-chip-id "$CHIP"
-          ./unixnu build package -D ../device
-          ./unixnu build firmware -D ../device --uefi ../uefi-sheng
-          ./unixnu bootimg -D ../device --uefi ../uefi-sheng --dtb ../device/build/liuqin/liuqin.dtb
+          ./unixnu build package -D ../device --os "$UNIXNU_CI_OS"
+          ./unixnu build firmware -D ../device --os "$UNIXNU_CI_OS" --uefi ../uefi-sheng
+          ./unixnu bootimg -D ../device --os "$UNIXNU_CI_OS" --uefi ../uefi-sheng --dtb ../device/build/liuqin/liuqin.dtb
           test -f "$WORK/boot/boot.img"
           test -f "$WORK/payload/payload.json"
           test -f "$WORK/boot/boot.json"
