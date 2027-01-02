@@ -1,16 +1,24 @@
-# tvOS 27.3 (24K312) M2 placeholder root policy
+# tvOS 27.3 (24K312) real APFS OS root policy (M3-A)
 
-This directory is a **compile-only placeholder**, not a policy for the real tvOS 27.3 OS root.
+This directory is the owner-signed real root policy generated from the tvOS 27.3 OTA System
+volume (AppleTV14,1 / J255AP, build 24K312). It replaces the M2 compile-only placeholder.
 
-`build-sheng-source-storage.py` refuses to build the liuqin ShengUfs/SourceStorage archive
-without an owner-signed root policy for the selected build. The real tvOS APFS OS root image is
-an M3 deliverable and does not exist yet, so M2 signs a 16 KiB all-zero placeholder file
-(`root-os-placeholder.img`, 4 blocks) with a throwaway owner key and records its real digest/UUID
-here. The C verifier checked the RSA signature and all 4 blocks (`verification.json`).
+- volume UUID: `C3855C90-E556-473D-99FF-713E0D2893F1`
+- image bytes: `25769803776` (24 GiB APFSX)
+- image sha256: `b36876b6a49f62f459c1ff04d87c16c8664f7cca4312f2105e2c48d7f3f19739`
+- blocks verified: `6291456` (every block checked by the C verifier)
+- trusted key sha256: `d4da4bee87f3507a56d687058a7772eb8aeed91206337ead8b9ff8fdd396c5d8`
+- full block table (OS.vroot / `hashes.bin`): 201,326,592 bytes,
+  sha256 `5d8e1d51a76c31892ef5962024618fe77dbbe5eb64b467f65979b8804bb030f1`
 
-- volume UUID: `62241326-E4B5-5090-8F93-7850FF7BBFC9`
-- image sha256: `4fe7b59af6de3b665b67788cc2f99892ab827efae3a467342b3bb4e3bc8e5bfe`
-- trusted key sha256: `b09921db0b7bc85f2d0d41b5771209dcc39f7d330b254087833775bc1ae7f52f`
+Files:
 
-The private key is not committed. M3 must build the real tvOS root image, sign it with the
-installation owner key, and replace `[root]` fields and this directory before any boot/payload use.
+- `OS/manifest.header.bin`: 544-byte signed policy header embedded in the boot payload's
+  `VROOTB01` handoff (the full table stays in GitHub artifact
+  `unixnu-liuqin-tvos27-m3a-vroot-1`, id 18450403549, as `hashes.bin`).
+- `OS/trusted-key.bin`: 395-byte explicit owner trust anchor compiled into the kernel.
+- `OS/verification.json`: C-verifier result (`real_c_signature_and_block_verification=true`,
+  `original_image_modified=false`).
+
+The private signing key is not committed. The root image itself was built host-only on the
+self-hosted macOS runner and is not stored in git.
