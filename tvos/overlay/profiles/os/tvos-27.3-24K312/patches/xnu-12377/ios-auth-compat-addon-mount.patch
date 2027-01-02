@@ -3,6 +3,23 @@ Mount the generic iOS/iPadOS addon lib/ and bin/ directories over /usr/lib and
 /usr/lib/libunixnu_ios_auth_compat.dylib and launchd/xpcproxy starts
 /usr/libexec/unixnu-anisetted under standard system paths.
 
+When CONFIG_XNU_OWNER_DATA_MOUNT is disabled, the core GPU addon patch's
+kern_exec.c block is compiled out together with its native_gpu_addon_stage
+global. The Bluetooth package (BluetoothProbe/BluetoothFirmware) still
+references that symbol unconditionally, so provide the same zero-initialized
+stage symbol from bind_vfsops.c in DATA_MOUNT=0 builds.
+
+diff --git a/bsd/miscfs/bindfs/bind_vfsops.c b/bsd/miscfs/bindfs/bind_vfsops.c
+--- a/bsd/miscfs/bindfs/bind_vfsops.c
++++ b/bsd/miscfs/bindfs/bind_vfsops.c
+@@ -78,4 +78,7 @@
+ #include "bindfs.h"
+ 
+ volatile int native_bindfs_boot_mount = 0;
++#if !defined(XNU_OWNER_DATA_MOUNT) || !XNU_OWNER_DATA_MOUNT
++volatile int native_gpu_addon_stage = 0;
++#endif
+ 
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
