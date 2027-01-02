@@ -1,0 +1,272 @@
+name: tvOS 27.3 M3-A (liuqin, real root image + owner policy)
+
+# Stage M3-A for Xiaomi Pad 6 Pro (liuqin, SM8475) tvOS 27.3 (AppleTV14,1 / J255AP / 24K312):
+#   download Apple OTA -> iDroid fwprep extracts System volume -> APFSX root image (.raw)
+#   -> owner-signed VerifiedRoot policy (544-byte header + trusted key + full-block verification).
+# Nothing is written to any phone/tablet and no userdata partition is touched.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - tvos27-m2
+    paths:
+      - tvos/trigger-m3.txt
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: liuqin-tvos27-m3a-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ENV_HINTS: 1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  root-policy:
+    runs-on: ${{ github.repository_owner == 'UniXNU' && 'unixnu' || 'macos-26' }}
+    timeout-minutes: 360
+    env:
+      UNIXNU_DEVICE: ${{ github.workspace }}/device
+      OTA_URL: https://updates.cdn-apple.com/2026FallFCS/a93d10cd-4d00-446a-9de2-b795e2d4c68e/com_apple_MobileAsset_SoftwareUpdate/e5684ea174d0f327dbd3b8ecb297520eb0aa24f6d6d0a79facce1273800e80b3.aea
+      OTA_SIZE: "4966055936"
+      OTA_SHA256: ea183bbe53d6c7d64b938e70f5b9fe502194755e03ac2195d5a2e7e274cdc42a
+    steps:
+      - name: Select Xcode 26
+        run: |
+          xcode="${XCODE_VERSION:-26.6}"
+          if [ -d "/Applications/Xcode_${xcode}.app/Contents/Developer" ]; then
+            selected="/Applications/Xcode_${xcode}.app/Contents/Developer"
+          else
+            selected=$(ls -d /Applications/Xcode*.app/Contents/Developer 2>/dev/null | sort -V | tail -n 1 || true)
+          fi
+          if [ -z "$selected" ] || [ ! -d "$selected" ]; then
+            echo "::error::No Xcode installation found under /Applications"
+            ls -d /Applications/Xcode*.app 2>/dev/null || true
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$selected" >> "$GITHUB_ENV"
+          echo "Selected $selected"
+
+      - name: Check out the device branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: device
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Check out UniXNU core at the qualified main revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 042e974199c8ca7f9af467aee1d818d1f9a3bbd5
+          path: UniXNU
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install host tools
+        run: |
+          brew install go openssl@3 python@3.13
+          echo "$(brew --prefix python@3.13)/bin" >> "$GITHUB_PATH"
+          python3 --version
+          go version
+          sw_vers
+          uname -m
+          xcrun --sdk macosx --show-sdk-version
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Build iDroid host fwprep
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          rm -rf idroid
+          git init -q idroid
+          git -C idroid remote add origin https://github.com/tiann/iDroid.git
+          git -C idroid fetch --depth 1 origin 6f3c0a6fb2c441aaaad75e03e4f7aa39dda46127
+          git -C idroid checkout -q FETCH_HEAD
+          git -C idroid rev-parse HEAD
+          cd idroid
+          sh scripts/build-fwprep.sh host
+          build/host/fwprep 2>&1 | head -n 30 || true
+          test -x build/host/fwprep
+
+      - name: Download Apple tvOS 27.3 OTA (24K312)
+        run: |
+          set -euo pipefail
+          ota="$GITHUB_WORKSPACE/tvos-m3-work/tvos27.3_24K312.aea"
+          mkdir -p "$GITHUB_WORKSPACE/tvos-m3-work"
+          rm -f "$ota"
+          ok=0
+          for attempt in $(seq 1 12); do
+            echo "download attempt $attempt"
+            curl -fSL --connect-timeout 30 --retry 3 --retry-delay 5 -C - -o "$ota" "$OTA_URL" || true
+            size=$(stat -f%z "$ota" 2>/dev/null || echo 0)
+            echo "size=$size expected=$OTA_SIZE"
+            [ "$size" = "$OTA_SIZE" ] || continue
+            got=$(shasum -a 256 "$ota" | awk '{print $1}')
+            echo "sha256=$got"
+            if [ "$got" = "$OTA_SHA256" ]; then ok=1; break; fi
+            rm -f "$ota"
+          done
+          if [ "$ok" != 1 ]; then
+            echo "::error::could not download or verify tvOS 27.3 OTA"
+            exit 1
+          fi
+          echo "verified OTA: $OTA_SHA256"
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Extract System volume with fwprep
+        id: extract
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE/tvos-m3-work"
+          ota="$root/tvos27.3_24K312.aea"
+          dest="$root/DEST"
+          rm -rf "$dest"
+          mkdir -p "$dest"
+          idroid/build/host/fwprep ota "$ota" "$dest" DeviceTree.j255ap.im4p > "$root/fwprep-ota.log" 2>&1
+          tail -n 40 "$root/fwprep-ota.log"
+          echo "files=$(find "$dest" -type f | wc -l | tr -d ' ')"
+          du -sh "$dest"
+          df -h "$GITHUB_WORKSPACE"
+          # The OTA archive is no longer needed once the tree is extracted.
+          rm -f "$ota"
+          echo "dest=$dest" >> "$GITHUB_OUTPUT"
+
+      - name: Create raw APFS root image
+        id: image
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE/tvos-m3-work"
+          python3 device/scripts/make-tvos-root-image.py \
+            --tree "$root/DEST" \
+            --output "$root/OS.raw.img" \
+            --report "$root/root-image.json" \
+            --work-image "$root/OS.work.dmg" \
+            --size-gib 24 \
+            --volume-name OS \
+            --filesystem APFSX \
+            --discard-tree \
+            --discard-work-image \
+            2>&1 | tee "$root/make-tvos-root-image.log"
+          cat "$root/root-image.json"
+          echo "report=$root/root-image.json" >> "$GITHUB_OUTPUT"
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Sign and verify owner root policy
+        id: policy
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE/tvos-m3-work"
+          image="$root/OS.raw.img"
+          report="$root/root-image.json"
+          uuid=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["volume_uuid"])' "$report")
+          sha=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image_sha256"])' "$report")
+          echo "root image UUID=$uuid sha256=$sha"
+          mkdir -p "$root/tree/build"
+          rm -rf "$UNIXNU_DEVICE/scripts/policies/tvos-27.3-24K312"
+          python3 UniXNU/scripts/make-root-policies.py \
+            --tree "$root/tree" \
+            --output "$UNIXNU_DEVICE/scripts/policies/tvos-27.3-24K312" \
+            --window "OS=$image:$uuid" \
+            2>&1 | tee "$root/make-root-policies.log"
+          test -s "$UNIXNU_DEVICE/scripts/policies/tvos-27.3-24K312/OS/manifest.header.bin"
+          test "$(stat -f%z "$UNIXNU_DEVICE/scripts/policies/tvos-27.3-24K312/OS/manifest.header.bin")" = 544
+          test -s "$UNIXNU_DEVICE/scripts/policies/tvos-27.3-24K312/OS/trusted-key.bin"
+          test -s "$root/tree/build/verified-root-OS/hashes.bin"
+          cat "$UNIXNU_DEVICE/scripts/policies/tvos-27.3-24K312/OS/verification.json"
+
+      - name: Patch the tvOS profile with generated root identity
+        id: profile
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE/tvos-m3-work"
+          python3 - <<'PY'
+          import json, os, pathlib, re
+          root = pathlib.Path(os.environ['GITHUB_WORKSPACE']) / 'tvos-m3-work'
+          info = json.loads((root / 'root-image.json').read_text())
+          profile = pathlib.Path(os.environ['UNIXNU_DEVICE']) / 'tvos/overlay/profiles/os/tvos-27.3-24K312/profile.toml'
+          text = profile.read_text()
+          replacements = {
+              'os_volume_uuid': info['volume_uuid'],
+              'os_image_sha256': info['image_sha256'],
+              'root_match_volume_uuid': info['volume_uuid'],
+          }
+          for key, value in replacements.items():
+              text, count = re.subn(rf'(?m)^{key}\s*=\s*"[^"]*"\s*$', f'{key} = "{value}"', text)
+              if count != 1:
+                  raise SystemExit(f'{key}: expected exactly one assignment, got {count}')
+          (root / 'patched-profile.toml').write_text(text)
+          print('patched root identity:')
+          for line in text.splitlines():
+              if line.startswith(('os_volume_uuid', 'os_image_sha256', 'root_match_volume_uuid')):
+                  print(' ', line)
+          PY
+          cp "$root/patched-profile.toml" "$UNIXNU_DEVICE/tvos/overlay/profiles/os/tvos-27.3-24K312/profile.toml"
+
+      - name: Stage reports and policy files
+        if: always() && steps.policy.outcome == 'success'
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE/tvos-m3-work"
+          stage="$root/report"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          cp "$root/root-image.json" "$stage/"
+          cp "$root/make-tvos-root-image.log" "$stage/" 2>/dev/null || true
+          cp "$root/make-root-policies.log" "$stage/" 2>/dev/null || true
+          cp "$root/patched-profile.toml" "$stage/" 2>/dev/null || true
+          cp -R "$UNIXNU_DEVICE/scripts/policies/tvos-27.3-24K312" "$stage/policies"
+          shasum -a 256 "$stage"/policies/OS/* "$stage"/* > "$stage/SHA256SUMS" 2>/dev/null || true
+          ls -lh "$stage" "$stage/policies/OS"
+
+      - name: Upload root identity and owner policy
+        if: always() && steps.policy.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unixnu-liuqin-tvos27-m3a-policy-${{ github.run_attempt }}
+          path: |
+            ${{ github.workspace }}/tvos-m3-work/report/**
+            ${{ github.workspace }}/device/scripts/policies/tvos-27.3-24K312/**
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload verified root hash table (OS.vroot)
+        if: always() && steps.policy.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unixnu-liuqin-tvos27-m3a-vroot-${{ github.run_attempt }}
+          path: ${{ github.workspace }}/tvos-m3-work/tree/build/verified-root-OS/hashes.bin
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload M3-A logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unixnu-liuqin-tvos27-m3a-logs-${{ github.run_attempt }}
+          path: |
+            ${{ github.workspace }}/tvos-m3-work/fwprep-ota.log
+            ${{ github.workspace }}/tvos-m3-work/make-tvos-root-image.log
+            ${{ github.workspace }}/tvos-m3-work/make-root-policies.log
+            ${{ github.workspace }}/tvos-m3-work/root-image.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Clean up OTA inputs from the runner
+        if: always()
+        run: |
+          rm -f "$GITHUB_WORKSPACE/tvos-m3-work/tvos27.3_24K312.aea"
+          rm -f "$GITHUB_WORKSPACE/tvos-m3-work/OS.raw.img" "$GITHUB_WORKSPACE/tvos-m3-work/OS.raw.img.partial"
+          rm -f "$GITHUB_WORKSPACE/tvos-m3-work/OS.work.dmg"
+          rm -rf "$GITHUB_WORKSPACE/idroid" "$GITHUB_WORKSPACE/tvos-m3-work/DEST"
+          df -h "$GITHUB_WORKSPACE" || true
