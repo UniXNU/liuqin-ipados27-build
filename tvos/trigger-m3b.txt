@@ -1,1 +1,1 @@
-run-m3b-5: parse Apple ADT binary with little-endian reader in validation; always upload kernel/boot artifacts; trigger at 2027-01-02T16:37:21.7836701+08:00
+run-m3b-6: add Python fdtput/fdtget fallback for runners without dtc tools; trigger at 2027-01-02T17:06:51.6745287+08:00
