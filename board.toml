@@ -337,11 +337,17 @@ unixnu = "../UniXNU"
 "ipados-27.0.1-24A446" = "liuqin_ipados27_defconfig"
 "tvos-27.3-24K312" = "liuqin_tvos27_defconfig"
 
-# tvOS 27.3 M2 bring-up overrides on branch tvos27-m2 (the iPadOS main branch stays unchanged).
-# Kernel-only build: root_policies is removed until M3 builds the tvOS 27.3 root image/policies;
-# roots are the 32 tvOS 27.3 bundle identifiers audited from __PRELINK_INFO (Phase 0/M1).
+# tvOS 27.3 M3-B bring-up overrides on branch tvos27-m2 (the iPadOS main branch stays unchanged).
+# Real tvOS 27.3 root policy/ADT identity (AppleTV14,1 / J255AP); roots are the 32 tvOS 27.3
+# bundle identifiers audited from __PRELINK_INFO (Phase 0/M1).
 [os_overrides."tvos-27.3-24K312"]
-remove = ["kernel.prelink.regression_policy", "payload.root_policies"]
+remove = [
+  "kernel.prelink.regression_policy",
+  "payload.runtime",
+  "payload.skip_setup_tool",
+  "adt.product.string.model",
+  "adt.product.u32.thin-bezel",
+]
 
 [os_overrides."tvos-27.3-24K312".kernel]
 defconfig = "liuqin_tvos27_defconfig"
@@ -369,3 +375,53 @@ roots = ["com.apple.AppleFSCompression.AppleFSCompressionTypeZlib", "com.apple.d
 
 [os_overrides."tvos-27.3-24K312".payload]
 title = "tvOS 27.3 (liuqin)"
+size_mib = 160
+# M3-B kernel-bring-up command line: source-storage + real signed root policy enabled, single OS
+# volume (no Data/SystemOS/cache mounts), no userdata writes (log=0, no data-persist).
+kernel_args = [
+  "-v",
+  "serial=3",
+  "debug=0x14e",
+  "vc-text=1",
+  "kt_fixed_zones=120",
+  "-no_slto_panic",
+  "use_contiguous_hint=0",
+  "native-source-storage=1",
+  "native-ufs-root=1",
+  "offline-legacy-register=1",
+  "offline-legacy-gop=1",
+  "offline-legacy-unit-scale=2",
+  "offline-legacy-pm=1",
+  "offline-legacy-validate=1",
+  "offline-legacy-transfer=1",
+  "offline-legacy-cpu-present=1",
+  "offline-legacy-phase=4",
+  "buttons=1",
+  "backlight=1",
+  "cpufreq=4",
+  "cpufreq-l3=1",
+  "smp=1",
+  "log=0",
+  "build-tag=liuqin-tvos27-m3b",
+  "vsync=120",
+  "vsync-fixed=1",
+  "armcpu-self-ipi=1",
+  "armcpu-edge=1",
+  "disable-watchdogd=1",
+  "lite=1",
+]
+
+[os_overrides."tvos-27.3-24K312".payload.adt]
+# AppleTV14,1 platform chip id from the tvOS 27.3 OTA BuildManifest/DeviceTree audit.
+chip_id = "33040"
+
+[os_overrides."tvos-27.3-24K312".adt.product.string]
+artwork-display-gamut = "P3"
+
+[os_overrides."tvos-27.3-24K312".adt.chosen.bytes]
+# Real tvOS 27.3 /device-tree/chosen boot-manifest-hash is 48 zero bytes.
+"boot-manifest-hash" = "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+
+[os_overrides."tvos-27.3-24K312".adt.defaults.u32]
+# Restore the real tvOS DeviceTree value (top-level iPadOS board overrides it with 78848).
+"kern.maxvnodes" = 5700
